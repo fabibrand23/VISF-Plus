@@ -16,7 +16,6 @@ NPC clothes, voice packs, a HUD and much more. It is one DLL that lives entirely
 folder: no extra loader and no mod manager. The other BBC Mods (Classic Mode, First Person,
 Chainsaw and the rest) are not part of it; see [Also uses mods](#also-uses-mods).
 
-- **Game:** Grand Theft Auto VI, build **1.0.2.1**
 - **Launcher:** [VODKA](https://github.com/skuza-oss/vodka) **0.8.x** (only VODKA is supported)
 - **Recommended:** a **controller** (Xbox or DualSense). Every action also has a keyboard key, but
   the scene controls are designed for a controller.
