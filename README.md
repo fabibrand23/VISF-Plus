@@ -2,12 +2,15 @@
 
 **An extended, unofficial edition of VISF (VI Sex Framework) for Grand Theft Auto VI on VODKA.**
 
-> [!WARNING]
-> **Adults only (18+).** This mod adds explicit scenes between adult characters to the game.
-> Do not download or share it if that is not legal where you live.
+> [!NOTE]
+> **Based on VISF and BBC Mods by fxceless.** VISF+ started as a fork of
+> [fxceless/VISF](https://github.com/fxceless/VISF) and is built on the code of
+> [fxceless/bbc-mods](https://github.com/fxceless/bbc-mods) **v0.7.61**, which contains **VISF v0.1.23**.
+> All the groundwork (the scene framework, the animation packs, Undress / Character Swap / Wardrobe
+> and the Mod Settings menu) comes from there. VISF+ is an independent, unofficial continuation;
+> please do not report its problems to fxceless.
 
-VISF+ is a fork of [fxceless/bbc-mods](https://github.com/fxceless/bbc-mods) (BBC Mods v0.7.61 / VISF v0.1.23).
-It keeps VISF and the parts VISF needs (Undress / Character Swap / Wardrobe and the Mod Settings
+VISF+ keeps VISF and the parts VISF needs (Undress / Character Swap / Wardrobe and the Mod Settings
 menu) and adds a camera, a flashlight, a better Fappages roster, outfit and tattoo cycling with
 NPC clothes, voice packs, a HUD and much more. It is one DLL that lives entirely in VODKA's `mods`
 folder: no extra loader and no mod manager. The other BBC Mods (Classic Mode, First Person,
@@ -23,22 +26,23 @@ Chainsaw and the rest) are not part of it; see [Also uses mods](#also-uses-mods)
 
 ## Contents
 
-1. [Installation (VODKA mods folder)](#installation-vodka-mods-folder)
+1. [Install (easy - vodka controlled)](#install-easy---vodka-controlled)
 2. [Controller recommended](#controller-recommended)
 3. [Features](#features)
-4. [Experimental features (very WIP)](#experimental-features-very-wip)
-5. [Controls at a glance](#controls-at-a-glance)
-6. [Settings and files](#settings-and-files)
-7. [Known issues](#known-issues)
-8. [Troubleshooting](#troubleshooting)
-9. [Updating and uninstalling](#updating-and-uninstalling)
-10. [Building from source](#building-from-source)
-11. [Also uses mods](#also-uses-mods)
-12. [Credits and license](#credits-and-license)
+4. [Sound effects and voices: make your own](#sound-effects-and-voices-make-your-own)
+5. [Experimental features (very WIP)](#experimental-features-very-wip)
+6. [Controls at a glance](#controls-at-a-glance)
+7. [Settings and files](#settings-and-files)
+8. [Known issues](#known-issues)
+9. [Troubleshooting](#troubleshooting)
+10. [Updating and uninstalling](#updating-and-uninstalling)
+11. [Building from source](#building-from-source)
+12. [Also uses mods](#also-uses-mods)
+13. [Credits and license](#credits-and-license)
 
 ---
 
-## Installation (VODKA mods folder)
+## Install (easy - vodka controlled)
 
 VISF+ is installed by copying one folder. Nothing next to `vodka.exe` and no game file is changed.
 
@@ -218,8 +222,8 @@ buttons. All bindings can be changed in the menu or in `intimacy-keys.ini`.
   and all messages. It hides itself in scenes after a few seconds (adjustable) and can sit above the
   minimap.
 - **Voice packs**: moans, phrases, orgasms, a greeting and chatter as plain WAV files, one folder per
-  voice. Two English voices ship: **Jessica (EN)** and **Roxy (EN)**. Add your own folders; the
-  `voices` folder contains ready prompts for making new ones.
+  voice. Two English voices ship: **Jessica (EN)** and **Roxy (EN)**. Add your own folders; see
+  [Sound effects and voices: make your own](#sound-effects-and-voices-make-your-own).
 - **Dirty talk** in five levels, **companion chatter** on foot and in the car, and quieter sound with
   distance.
 - **Orgasm on a button** (**LB + R3**, after 15 s in a position), a **long orgasm** (hold
@@ -235,6 +239,70 @@ buttons. All bindings can be changed in the menu or in `intimacy-keys.ini`.
 - Everything in **one DLL in VODKA's `mods` folder**, settings in `mods\intimacy\settings`, logs in
   `mods\intimacy\logs`.
 - A complete English guide is installed with the mod: `mods\intimacy\VISF-PLUS-GUIDE.txt`.
+
+---
+
+## Sound effects and voices: make your own
+
+Every sound in VISF+ is a plain WAV file in `mods\intimacy`. You can replace, delete or add files
+at any time; no tool and no rebuild is needed.
+
+**What ships** (all generated with ElevenLabs; nothing is recorded from a real person):
+
+| Folder | What plays | Files |
+|---|---|---|
+| `sounds\clap\veryslow` ... `veryfast` | skin-on-skin clapping loops, one tempo per folder | 45 |
+| `sounds\oral\veryslow` ... `veryfast` | wet mouth sound loops for oral positions | 45 |
+| `sounds\420\exhales` | one drag on the joint and a slow exhale, played once per drag (420 mode) | 5 |
+| `voices\Jessica (EN)` | moans, phrases, orgasms, greeting and chatter | 93 |
+| `voices\Roxy (EN)` | the same, as a stripper booked for the night | 65 |
+
+**How the sound effects play**
+
+- The scene loops follow the **tempo of the position** (very slow to very fast). If a tempo folder
+  is missing, the nearest one is used. Several files in one folder take turns.
+- Menu switches: **Oral Sounds**, **Clapping Sounds**; volume: **Scene Sound Volume** (also for the
+  420 exhales). The 420 folder is read again at every drag, and the same file never plays twice in
+  a row.
+- **Format:** WAV, 16-bit PCM or mu-law, mono is best (stereo and other sample rates are converted
+  to 22050 Hz mono). A loop must repeat **without a gap or click** at its end.
+
+**Make your own with ElevenLabs and an AI of your choice**
+
+1. **ElevenLabs:** use **Sound Effects** for the scene loops and the 420 exhales, and **Text to
+   Speech** (model *Eleven v3*) with a stock voice or a voice you made with **Voice Design** for a
+   voice pack.
+2. **An AI of your choice** (any chat assistant or coding assistant) can do the tedious part: give
+   it the folder list above and ask it to write a short sound description or a line for every
+   file, to check what comes back, and to cut and name the files `01.wav`, `02.wav` and so on.
+3. **Or use the scripts in [`tools/voice-gen`](tools/voice-gen)**, which made the shipped files:
+
+   | Script | Makes |
+   |---|---|
+   | `generate-sfx.ps1` | the clap and oral loops: generates real takes, keeps only the clean single sounds and lays them out in an exact rhythm per tempo, so every loop is seamless |
+   | `generate-smoke.ps1` | the 420 exhales: generates takes and keeps only those that contain breathing and no words |
+   | `design-voice.ps1` | a new synthetic voice from a text description (prints its voice ID) |
+   | `generate.ps1` + `lines.json` | a whole voice pack: every line is generated, checked with speech-to-text and saved into the right folder |
+
+   They need your ElevenLabs API key in the environment variable `ELEVENLABS_API_KEY` (never put
+   it in a file). Existing files are kept unless you pass `-Regenerate`. For example:
+
+   ```powershell
+   $env:ELEVENLABS_API_KEY = 'your key'
+   powershell -ExecutionPolicy Bypass -File tools\voice-gen\generate-sfx.ps1 -Only '^clap'
+   ```
+
+   To add a voice, enter its folder name and voice ID in the list at the top of `generate.ps1`.
+   Every generation uses your ElevenLabs credits.
+
+4. **A new voice** is simply a new folder in `mods\intimacy\voices` with the sub-folders `moans`,
+   `phrases`, `orgasm`, `greeting` and `chatter` (see `mods\intimacy\README.txt` and chapter 10.4
+   of the guide). The folder name is the name in the mod menu.
+
+> [!IMPORTANT]
+> Use only stock voices, voices you designed, or a clone of a person who agreed to this use. Never
+> clone someone's voice from recordings without their consent. Check the ElevenLabs terms of your
+> plan before you share generated audio.
 
 ---
 
