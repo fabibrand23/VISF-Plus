@@ -405,8 +405,6 @@ Copy only these plugin DLLs (and their folders) from the official release. Never
 `bbc_mods.dll` or `xinput1_4.dll`, and do not use the BBC Mod Manager: two copies of the mod would
 hook the same game functions.
 
-**Not available together with VISF+**
-
 **Works well alongside**
 
 - **[Open All Interiors](https://github.com/AvixWinner/open-all-interiors)** by AvixWinner: opens

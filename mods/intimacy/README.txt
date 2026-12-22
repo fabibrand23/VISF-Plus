@@ -45,9 +45,6 @@ mods\intimacy\
 |       +-- labels.txt    information only: file name | label
 |
 +-- voices\               voices, one sub-folder per voice (= the name in the mod menu)
-|   +-- VOICE-PROMPTS.txt             prompt texts for a new voice with MiniMax
-|   +-- VOICE-PROMPTS-ELEVENLABS.txt  the same for ElevenLabs (see below)
-|   +-- MOAN-PROMPTS-ELEVENLABS.txt   tips and texts for better moans with ElevenLabs
 |   +-- <voice>\
 |       +-- moans\        moans without words, by kind of position:
 |       |   +-- foreplay\   foreplay, kissing
@@ -179,17 +176,9 @@ this folder and the installer never touches it. Without it the extra girls take 
 voices in turn. Volume: mod menu "Extra Girl Volume" (20 / 40 / 60 / 80 / 100 % of the voice
 volume, default 40).
 
-Making a new voice: the voices\ folder holds two prompt files. Each has 5 ready prompt texts
-for each of the 14 folders (70 in all) with their target files, and the instructions for an AI
-that works through them in order:
-  VOICE-PROMPTS.txt             for MiniMax TTS: eight fixed tags in (round brackets),
-                                drawn-out sounds, sliders emotion / speed / pitch
-  VOICE-PROMPTS-ELEVENLABS.txt  for ElevenLabs eleven_v3: directions in [square brackets],
-                                API call and checks as used for Jessica and Roxy
-The texts of the two files differ and cannot be swapped. MOAN-PROMPTS-ELEVENLABS.txt has
-reworked moan texts and tips for ElevenLabs. None of these files is a voice; the mod does not
-read them. Use a stock voice, a designed voice, or a clone of a person who agreed to this use;
-never a voice cloned from someone's recordings without their consent.
+Making a new voice: put WAV files into the folders listed above (see the guide, chapter 10.4).
+Use a stock voice, a designed voice, or a clone of a person who agreed to this use; never a
+voice cloned from someone's recordings without their consent.
 
 
 sounds\  -  sound loops

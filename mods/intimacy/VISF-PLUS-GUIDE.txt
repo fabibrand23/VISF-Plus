@@ -567,8 +567,6 @@ the mod" in chapter 4 unless this chapter says so.
     missing, the nearest one is used; if a phrase folder is missing, she says nothing.
     Names beginning with "Secret Girl" need the switch "Secret Girl Voice",
     names containing "Personal" need "Personal Naming".
-    The VOICE-PROMPTS files contain ready texts for making a voice with MiniMax or
-    ElevenLabs.
 
 10.5 sounds\
     Loops in veryslow, slow, normal, fast, veryfast. Several files in a folder alternate.
