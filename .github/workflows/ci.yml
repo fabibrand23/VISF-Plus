@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [visf-plus]
+    branches: [main]
   pull_request:
-    branches: [visf-plus]
+    branches: [main]
 
 jobs:
   check:
