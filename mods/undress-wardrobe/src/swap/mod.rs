@@ -27,18 +27,7 @@ static LOG: Mutex<()> = Mutex::new(());
 
 /// `logs/character-swap.log` in the launcher's root folder (parent of `bin\` for LARP, or exe dir for flat VODKA), capped at 4 MB.
 pub(crate) fn log(line: &str) {
-    let Some(path) = std::env::current_exe().ok().and_then(|e| {
-        let dir = e.parent()?;
-        let root = if dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("bin")) {
-            dir.parent().unwrap_or(dir)
-        } else {
-            dir
-        };
-        Some(root.join("logs").join("character-swap.log"))
-    })
-    else {
-        return;
-    };
+    let Some(path) = bbc_mods::paths::log_file("character-swap.log") else { return };
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -54,6 +43,28 @@ pub(crate) fn log(line: &str) {
 const GROUP: &str = "Undress";
 
 /// For Undress: the model key of the character Lucia plays as (0 = Lucia herself).
+/// For VISF+: the pieces `(item, variant)` of the outfit the game itself last composed for Lucia
+/// in this session (hair, tattoos, clothes and all), also while Jason is played. `None` until
+/// the game has dressed a ped of hers.
+pub fn lucias_story_pieces() -> Option<Vec<(u32, u32)>> {
+    wears::lucias_story_pieces()
+}
+
+/// For VISF+ (3.1.0): the pieces `(item, variant)` of a look whose files are loaded. Only on the
+/// game's main thread.
+pub fn pieces_of_look(look: &[u8; 12]) -> Option<Vec<(u32, u32)>> {
+    wears::pieces_of_look(look)
+}
+
+/// For VISF+ (2.5.0): `ped` (with its entity handle, `[ped + 0x9C]`) is a ped of a lead's model
+/// that VISF+ owns: a booked Lucia, her twin, a woman it turned into somebody else. The dress
+/// hook leaves such a ped's outfits exactly as they are. Without this the "way back" took a
+/// booked Lucia who had been turned into another girl for the player's Lucia in the wrong body
+/// and put her own default look back on her.
+pub fn leave_ped_alone(ped: usize, handle: u32) {
+    wears::leave_ped_alone(ped, handle);
+}
+
 pub fn lucia_plays_as() -> u64 {
     settings::character(0).key
 }

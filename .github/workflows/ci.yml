@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [visf-plus]
   pull_request:
-    branches: [main]
+    branches: [visf-plus]
 
 jobs:
   check:
@@ -12,27 +12,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Build loader
-        run: cargo build --manifest-path loader/Cargo.toml
-      - name: Test undress-wardrobe mod
+      - name: Test Mod Settings
+        run: cargo test --lib --manifest-path Cargo.toml
+      - name: Test undress-wardrobe
         run: cargo test --lib --manifest-path mods/undress-wardrobe/Cargo.toml
-      - name: Test first-person mod
-        run: cargo test --lib --manifest-path mods/first-person/Cargo.toml
-      - name: Test VISF (intimacy) mod
+      - name: Test VISF+ (intimacy)
         run: cargo test --lib --manifest-path mods/intimacy/Cargo.toml
       - name: Test payload
         run: cargo test --lib --manifest-path payload/Cargo.toml
-      - name: Test custom-radio plugin
-        run: cargo test --lib --manifest-path mods/custom-radio/Cargo.toml
-      - name: Test chainsaw plugin
-        run: cargo test --lib --manifest-path mods/chainsaw/Cargo.toml
-      - name: Test car-wardrobe plugin
-        run: cargo test --lib --manifest-path mods/car-wardrobe/Cargo.toml
-      - name: Test lucia-emotes plugin
-        run: cargo test --lib --manifest-path mods/lucia-emotes/Cargo.toml
-      - name: Test Mandy Areola Patcher
-        run: cargo test --manifest-path tools/mandy-areola-patcher/Cargo.toml
-      - name: Test Pester UI Art Patcher
-        run: cargo test --manifest-path tools/pester-ui-patcher/Cargo.toml
-      - name: Test manager
-        run: cargo test --manifest-path manager/Cargo.toml
+      - name: Test bridge
+        run: cargo test --lib --manifest-path bridge/Cargo.toml
+      - name: Build VISF+.dll
+        run: cargo build --release --manifest-path payload/Cargo.toml

@@ -896,14 +896,7 @@ fn active_female_key() -> &'static str {
 }
 
 fn wardrobe_pins_path() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    let root = if dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("bin")) {
-        dir.parent().unwrap_or(dir)
-    } else {
-        dir
-    };
-    Some(root.join("wardrobe-pins.ini"))
+    bbc_mods::paths::settings_file("wardrobe-pins.ini")
 }
 
 fn strip_tag_for(strip_slots: &[u32]) -> String {

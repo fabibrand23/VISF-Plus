@@ -249,8 +249,8 @@ fn init_sibling_plugins(base: usize, tls_idx: u32) {
     } else {
         "bbc_mods.dll".to_owned()
     };
-    let Some(root) = launcher_root() else { return };
-    let mods_dir = root.join("mods");
+    // The folder this DLL itself lies in (VISF+ 3.4.0), else the launcher's `mods\`.
+    let Some(mods_dir) = bbc_mods::paths::own_mods_folder().or_else(|| launcher_root().map(|r| r.join("mods"))) else { return };
     let Ok(rd) = std::fs::read_dir(&mods_dir) else { return };
     let mut extra: Vec<PathBuf> = rd
         .flatten()
@@ -258,7 +258,10 @@ fn init_sibling_plugins(base: usize, tls_idx: u32) {
         .filter(|p| {
             p.is_file()
                 && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("dll"))
-                && p.file_name().is_some_and(|f| !f.to_string_lossy().eq_ignore_ascii_case(&self_name))
+                && p.file_name().is_some_and(|f| {
+                    // (An official bbc_mods.dll lying there would place every hook a second time.)
+                    !f.eq_ignore_ascii_case(&self_name) && !f.eq_ignore_ascii_case(crate::bridge::PLUGIN_NAME)
+                })
         })
         .collect();
     extra.sort();
@@ -271,6 +274,7 @@ fn init_sibling_plugins(base: usize, tls_idx: u32) {
         }
         if let Some(sym) = unsafe { GetProcAddress(mod_h, b"bbc_mod_init\0".as_ptr()) } {
             let init: InitFn = unsafe { std::mem::transmute(sym) };
+            tracing::info!("plugin started: {}", dll_path.display());
             unsafe { init(base, tls_idx) };
         }
     }

@@ -5,6 +5,7 @@
 
 pub mod host;
 pub mod native_screen;
+pub mod paths;
 pub mod pause_entries;
 pub mod settings;
 pub mod switches;

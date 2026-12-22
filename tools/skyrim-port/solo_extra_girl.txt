@@ -1,0 +1,16 @@
+# The extra girls' solo loops (VISF+ "come over with extra girls"): standing stages of Billyy's
+# one-woman animation "B_BSoloF1" (SLAL Billyy Animations v10, folder Billyy_HumanDD).
+# It is the only standing one-actor animation in the three packs (`skyrim-port solo-survey`: hip
+# height 0.77-0.84 m, feet on the floor, both hands in front of the hips; every other solo
+# animation lies, sits or kneels).
+# Not used: stage 1 (looked bad in the game, removed on 2026-12-15) and stage 6 (one hand at
+# the head).
+# Build: skyrim-port solo solo_extra_girl.txt calibration.txt <Skyrim packs root> ..\..\mods\intimacy\solo\standing
+# Format: id | label | dir | prefix | stage
+
+dir billyy_dd = SLAL_Billyy_Animations v10.0 SE (For Automated SLSB Conversions Users)/SLAL_BIllyy_HumanDD/meshes/actors/character/animations/Billyy_HumanDD
+
+01_standing_solo_slow   | Standing Solo (Slow)   | billyy_dd | B_BSoloF1 | 2
+02_standing_solo_belly  | Standing Solo (Belly)  | billyy_dd | B_BSoloF1 | 3
+03_standing_solo_behind | Standing Solo (Behind) | billyy_dd | B_BSoloF1 | 4
+04_standing_solo_wide   | Standing Solo (Wide)   | billyy_dd | B_BSoloF1 | 5

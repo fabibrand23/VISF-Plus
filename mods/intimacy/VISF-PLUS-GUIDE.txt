@@ -1,0 +1,978 @@
+VISF+  -  THE COMPLETE GUIDE
+================================================================================
+How the mod works, how it was made, and everything to watch out for.
+
+Version described:  VISF+ 1.0.0 (first public release, internal build 3.6.13, Dec 2026)
+Based on:           BBC Mods v0.7.61 / VISF v0.1.23 by fxceless (GPL-3.0)
+Game:               Grand Theft Auto VI, game build 1.0.2.1, run through VODKA
+Content:            ADULTS ONLY (18+). The mod adds sexual scenes to the game.
+
+This file is documentation only. The mod does not read it; you can delete it.
+The installer writes it again, so keep your own notes in another file.
+
+
+CONTENTS
+--------
+  1.  What VISF+ is
+  2.  Requirements
+  3.  The ten things you must know
+  4.  Folders and files
+  5.  Installing, switching off, updating, uninstalling
+  6.  First start and a quick tour
+  7.  All keys and buttons
+  8.  Features in detail
+  9.  The menu: Mod Settings > VISF+
+  10. Files you can edit (with their formats)
+  11. How it works technically
+  12. How it was made
+  13. Building it yourself
+  14. Working together with other mods
+  15. Savegames, story and money
+  16. Known limits, and what has not been tested in the game
+  17. Troubleshooting
+  18. Version history
+  19. Licence, credits, sharing
+  20. Glossary
+
+
+================================================================================
+1. WHAT VISF+ IS
+================================================================================
+
+VISF ("VI Sex Framework") is a mod by fxceless from the collection "BBC Mods". It
+plays paired animations with two characters of the game, and adds ways to meet and
+book partners. VISF+ is an unofficial fork of it: VISF and the parts it needs, plus many
+additions (a HUD, voice packs, extra animation packs, clothes keys, a flashlight, more
+control by key, and fixes for crashes).
+
+One file, VISF+.dll, contains three modules:
+
+  Module                     What it does
+  -------------------------  ---------------------------------------------------------
+  VISF+ (intimacy)           Scenes, booking, phone apps, voices, sounds, HUD, clothes
+  Undress / Character Swap   A CLOTHES tab in the loadout wheel; play a lead as another
+    / Wardrobe               character; an additional tab in the safehouse wardrobe
+  Mod Settings               The pages under Pause Menu > Mod Settings
+
+Classic Mode and First Person from the official BBC Mods are not part of VISF+. If the
+plugins of the official release (Chainsaw, Custom Radio, Lucia Emotes, Car Wardrobe,
+Salon Plus, Body Studio) lie in the mods folder, VISF+.dll starts them. They are separate
+files, not part of VISF+ (see chapter 14 and the README, "Also uses mods").
+
+
+================================================================================
+2. REQUIREMENTS
+================================================================================
+
+  - Windows 10 or 11, 64 bit.
+  - GTA VI with the game program of build 1.0.2.1. The mod addresses places inside the
+    game program. With another build those places are different (see 11.3).
+  - VODKA. The mod was built and used with VODKA 0.8.1.
+  - ViceHook.dll in the mods folder (it comes with Kerosene). Without it the mod still
+    runs, but club dancers, the flashlight and the hold on strangers in a scene do not.
+  - Window mode "borderless" or "windowed" for the HUD, the drawn smoke and the screen
+    effects. They are windows above the game; exclusive fullscreen can cover them.
+  - Optional: a controller (Xbox or DualSense).
+
+Not needed any more since 3.4.0: the BBC loader (xinput1_4.dll) and the BBC Mod Manager.
+
+
+================================================================================
+3. THE TEN THINGS YOU MUST KNOW
+================================================================================
+
+  1.  DO NOT USE THE BBC MOD MANAGER. It puts the official bbc_mods.dll and
+      xinput1_4.dll next to vodka.exe again. Then the official version runs instead of
+      VISF+. Cure: run Install.bat of VISF+.
+  2.  DO NOT DELETE mods\intimacy\bbc_mods.dll. It is a small helper file. Without it
+      Chainsaw, Custom Radio and the other BBC plugins do not find the mod.
+  3.  CLOSE THE GAME BEFORE INSTALLING or replacing VISF+.dll. The VODKA launcher may
+      stay open.
+  4.  SWITCHING VISF+ OFF SWITCHES THE OTHER BBC PLUGINS OFF TOO, because VISF+.dll
+      starts them. Kerosene, ViceHook and Homestead do not depend on it.
+  5.  A GAME UPDATE CAN SWITCH PARTS OF THE MOD OFF. It compares the game's code with
+      what it expects and leaves a part out if it does not match.
+  6.  MAKE BACKUPS OF YOUR SAVEGAMES. Money that is paid or earned is real game money,
+      and the clothes Lucia wears are saved by the game.
+  7.  DO NOT START SCENES DURING MISSIONS. Use the mod in free roam.
+  8.  SINGLE PLAYER ONLY. The mod changes the running game program. Never take it into
+      any online mode.
+  9.  YOUR OWN FILES ARE SAFE. The installer never overwrites files you changed or
+      added, nor your clothes list. Exceptions: README.txt and this guide.
+  10. IF SOMETHING GOES WRONG, KEEP THE LOG. Copy it before you start the game again:
+      every start begins mods\intimacy\logs\bbc-mods.log from scratch.
+
+
+================================================================================
+4. FOLDERS AND FILES
+================================================================================
+
+Everything is inside VODKA's "mods" folder (vodka-win64\mods).
+
+  mods\
+    VISF+.dll                  the mod
+    intimacy\
+      VISF-PLUS-GUIDE.txt      this guide
+      README.txt               short folder guide (German)
+      bbc_mods.dll             helper for the other BBC plugins - do not delete
+      packs\                   animations for two people, one folder per pack
+      solo\standing\, lying\   animations for one person (extra girls)
+      voices\                  one folder per voice, plain WAV files
+      sounds\oral\, clap\      sound loops under a scene, by tempo
+      sounds\420\exhales\      one-shot sounds for the joint
+      settings\                all settings and lists (see below)
+      logs\                    log files
+      backup\                  the installer's safety copies and its lists
+
+  settings\
+    mods.ini                      on/off switches of the menu
+    intimacy-keys.ini             keys and controller buttons
+    intimacy-voices.ini           voice, volumes, frequencies, 420, flashlight, HUD time
+    intimacy-clothes.txt          YOUR list for the clothes keys
+    intimacy-clothes-catalog.txt  reference: women's clothes and tattoos with their IDs
+    intimacy-clothes-saved.txt    written by the mod: each woman's saved outfit
+    intimacy-clothes-seen.txt     written by the mod: what women in your scenes wore
+    intimacy-clothes-deleted.txt  written by the mod: lines you deleted with the key
+    intimacy-lucia-look.ini       written by the mod: Lucia's look copied from your story
+    intimacy-lucia-own.txt        written by the mod: what Lucia wore before you chose
+                                  clothes for her. Do not delete it while she wears them.
+    character-swap.ini            Character Swap settings
+    wardrobe-pins.ini             wardrobe data (only there once it is needed)
+
+  logs\
+    bbc-mods.log                  the main log; lines of VISF+ start with "intimacy"
+    character-swap.log            Character Swap
+    undress-log.txt               Undress
+
+  backup\
+    settings-before-move\         settings from before the move into mods (3.4.0)
+    beside-vodka\                 old DLLs that used to lie next to vodka.exe
+    uninstalled\                  the DLL after an uninstall
+
+What ships with the mod: 15 animation packs with 142 positions, 2 voices with 158 clips,
+95 sound files. Not shipped, to be converted locally with tools\skyrim-port from your own
+copies of the Skyrim animations: the packs "Skyrim V1" and "Skyrim V2" (37 positions, 179
+in total) and the 13 solo loops of the extra girls (see 12.4).
+
+
+================================================================================
+5. INSTALLING, SWITCHING OFF, UPDATING, UNINSTALLING
+================================================================================
+
+5.1 Installing
+    From the source folder:  Install.bat   builds the mod and installs it.
+    On a new PC, once:       VISF-Plus-Setup.bat   installs Git, Rust and Microsoft's
+                             C++ build tools first, then builds and installs.
+    From the release zip:    unpack it next to vodka.exe; it holds one folder, "mods".
+                             If Windows asks about intimacy-clothes.txt, do not replace
+                             your own edited list.
+
+5.2 What the installer does with your files
+    - New files are added. Files it installed itself and you did not change are updated.
+    - Files you changed or added are never overwritten.
+    - Animation packs and solo loops you deleted stay deleted.
+    - Deleted files of the shipped voices and sounds come back. To get rid of one clip,
+      replace it by your own; to get rid of a voice, rename its folder.
+    - The clothes list is never overwritten. The clothes catalog always is.
+    - README.txt and this guide are always written again.
+    - If you switched the DLL off in VODKA, it stays off.
+    - An installation from before 3.4.0 is moved into the mods folder, with copies.
+    - It does not touch game files, other mods, Kerosene or ViceHook.
+
+5.3 Switching it on and off
+    VODKA launcher > Mods, with the game closed. The entry is called "VISF+.dll".
+    VODKA does that by renaming the file to VISF+.dll.disabled.
+    Single functions: in the game under Pause Menu > Mod Settings > VISF+.
+
+5.4 Updating
+    Update.bat gets the newest official BBC Mods release, puts the VISF+ changes on
+    top, builds and installs. If the official author changed the same lines, the attempt
+    is undone and your current version stays installed; the two versions then have to be
+    merged by hand. Rule used so far: the keys and
+    features of VISF+ win, new official keys move to a free combination.
+
+5.5 Uninstalling
+    Uninstall.bat moves VISF+.dll to mods\intimacy\backup\uninstalled. Settings, voices
+    and packs stay. To remove everything, delete mods\intimacy afterwards. Look into
+    backup\ and save your own voices and lists first.
+
+
+================================================================================
+6. FIRST START AND A QUICK TOUR
+================================================================================
+
+  1. Start the game through VODKA and load a savegame in free roam.
+  2. Pause Menu > Mod Settings > VISF+. "Intimacy Framework" must be on.
+  3. The HUD title shows the version ("VISF+ v1.0.0"). So does the log.
+  4. As Jason, take out the phone and open "Fappages". Choose an ad and write to her.
+  5. Choose a reply: she comes to you, you pick her up, or she brings others along.
+  6. With her next to you, stand at a bed, couch, chair, table, wall or car. A prompt
+     appears at the bottom right. Or press LB + D-pad Up / F8.
+  7. In the scene: change position, camera, voice and clothes with the keys of chapter 7.
+  8. End it with LB + B / Backspace.
+  9. Send her home with the prompt. That is when she is paid.
+
+
+================================================================================
+7. ALL KEYS AND BUTTONS
+================================================================================
+
+All of them can be changed in the menu or in intimacy-keys.ini. The HUD always shows the
+current ones. Under VODKA the mod starts with the preset "VODKA-Safe", which avoids F7
+and F10, because VODKA uses them itself.
+"Alt+T" means: hold Alt, press T. LB/RB/LT/RT are the shoulder buttons, L3/R3 the pressed
+sticks, View is the small left middle button.
+
+7.1 Free roam                                   Controller        Keyboard
+    ----------------------------------------    ----------------  ------------------
+    Start a scene with the nearest person       LB + D-pad Up     F8
+    Open the choice dialog                      -                 F5 (Default: F7)
+    Teleport to a booked partner who waits      LB + D-pad Down   Alt + T
+    Have her brought to you ($150)              LB + D-pad Right  Alt + C
+    Flirt (as Jason, near a woman)              Y                 E
+    Twerk on / off (as Lucia)                   LB + D-pad Left   T
+    Invite Boy For Her / Cancel Invitation      X                 -
+    Start Intimacy (after both arrive)          X                 -
+    Send Guest Away (before starting)         RB + R3           -
+    Stop Intimacy (near the running pair)       X                 -
+    Edit Intimacy (near the running pair)       RB + R3           -
+    Leave Pair Editor (both keep going)         LB + B            Backspace
+    Lucia's top / bottom / shoes / tattoos      -                 5 / 6 / Y / Z
+    Delete the piece chosen last (as Lucia)     -                 Delete (twice)
+
+7.2 At a stripper pole
+    Dance, next figure (as Lucia)               Y                 E
+    Undress / stop                              X / B             G / B or V
+    Turn camera / zoom                          right stick, LT RT   mouse, wheel
+    Send your companion to the pole (Jason)     Y                 E
+
+7.3 In a scene: positions and camera
+    End the scene                               LB + B            Backspace
+                                                                  (Default: also F10)
+    Next / previous position                    LB + D-pad        ] or Page Up /
+                                                Right / Left *    [ or Page Down
+    Next animation pack                         LB + X            0
+    Previous animation pack                     RB + View         M
+    Faster / slower (steps of 0.2)              LB + D-pad        + / -
+                                                Up / Down
+    Faster / slower (steps of 0.1)              -                 U / T
+    Next camera                                 LB + RB           F6
+    Free Orbit: turn the view                   LB + right stick  -
+    Free Orbit: field of view (20-100 deg)      LB + left stick   -
+                                                up / down
+    Camera by keyboard                          -                 J L I K, zoom O P
+    Move the whole scene                        hold RB + sticks  Numpad 2 4 6 8
+    Lift / lower, rotate                        hold RB + sticks  Numpad 7 9, / *
+                                                or D-pad
+    What is moved: scene / woman / man          RB + R3           Numpad 0
+    Reset the position                          RB + L3           Numpad 5
+    Angle of the male pose                      -                 Numpad 1 / 3
+
+    *  The girl change uses the same two combinations by default and wins. Give the
+       position change its own buttons (see 7.6) if you play with a controller, for
+       example RB + RT / LB + LT.
+
+7.4 In a scene: partner, voice, sound
+    Partner becomes a random other girl         LB + D-pad Right  Alt + G
+    Only the extra girls change                 LB + D-pad Left   2
+    Partner becomes Lucia / Vicki               -                 3 / 4
+    Call one more extra girl                    -                 1
+    Next voice                                  LB + A            Alt + V
+    Dirty talk off / on                         LB + View         Alt + P
+    Orgasm (from 15 s in a position)            LB + R3           Alt + O
+    Long orgasm (from 15 s)                     hold LB + L3      Alt + L
+                                                for 0.7 s
+    Scene sounds off / on                       -                 Alt + S
+    Sound tempo up / down                       -                 . / ,
+
+7.5 In a scene: clothes, light, joint
+    Her top / bottom                            RB + Y / RB + A   5 / 6
+    Her shoes / tattoos                         RB + X / RB + B   Y / Z
+        one press = a random entry, two quick presses = one step back
+    Delete the piece chosen last                RB + LT (twice)   Delete (twice)
+    Her clothes on / off                        -                 7
+    Cycle the outfit levels                     LB + Y            F9
+    Flashlight: off, 30, 60, 100 %              -                 8
+    Flashlight colour                           -                 9
+    Joint on / off ("420")                      -                 B
+
+7.6 Changing keys
+    Pause Menu > Mod Settings > VISF+ has one row per action ("Pad: ..." and "KB+M: ..."),
+    or edit mods\intimacy\settings\intimacy-keys.ini with the game closed. Set
+    "preset = custom" there for your own keys. Recommended for controller players:
+        next / previous position     RB + RT / LB + LT
+
+7.7 Good to know about keys
+    - Presets in the menu: Full Keyboard, TKL/60% (no numpad), VODKA-Safe, VODKA + TKL,
+      Custom. On the TKL presets some keys differ: sound tempo is M / N, the previous
+      pack is Delete, deleting a piece is Alt + Delete.
+    - In intimacy-keys.ini the digit key 0 is called "Digit0", not "0".
+    - Y and Z are meant as printed on the key; on QWERTY keyboards they are swapped in
+      place compared with German ones.
+    - The controller also works while another window has the focus.
+    - Kerosene uses F2, F3, F4, F11, F12 and RB + D-pad Left under VODKA. Avoid these
+      for your own choices.
+
+
+================================================================================
+8. FEATURES IN DETAIL
+================================================================================
+
+8.1 Scenes
+    A scene plays a position from an animation pack with two characters. The mod picks a
+    pack that suits the place (bed, couch, chair, table, wall, car front, car rear); on
+    open ground it uses the bed packs. With "All Animations" on, every scene goes through
+    all positions of all packs (142 shipped, 179 with the Skyrim packs) and begins with those for the place. Positions made for other
+    places may then hang in the air or cut through furniture.
+
+    Quick start (LB + D-pad Up / F8) takes the nearest living person within 25 m, without
+    animals, paired dancers or invited men. A booked partner is preferred if she is at most
+    1.5 m further away. If nobody is there, the booked partner is fetched.
+
+    The choice dialog of booked partners:  A = both undressed, X = her outfit stays on,
+    B = not now. Mandy has her own dialog.
+
+8.2 Cameras
+    Free Orbit (turn, pan, zoom, field of view), Jason POV (you can look around, RT / LT
+    zoom) and Cinematic Close-Up. The pack "SFM First-Person POV" switches to its
+    first-person camera by itself and back afterwards.
+
+8.3 Booking: Fappages, Pester, Mandy
+    Fappages is an extra app on Jason's phone with these ads:
+        Vicki, Vicki's Mother, Tattooed Blonde Bitch in Blue, Hot Cherry, Virgin Brown,
+        Ghetto Bitch, Asian E Girl, Tattooed Redhead, Bluehead Octopus, Red Latex Hood
+        Queen, Silver Latex Hood Queen, Lexi Campbell, Nicole Redhead, Black Tattooed
+        Goth, Viper, Kat Pregnant, and Lucia (free of charge).
+    Spell the names exactly like this when you use them in the clothes list.
+    Pester is the game's dating app with its own women. Mandy's contact appears after the
+    mission with her sink.
+
+    Replies in the chat:
+        Come to me (+$150 ride)             she is dropped off near you; at home it is
+                                            "Come over to my place" without the ride
+        I'll come pick you up               she waits at her meeting point (20 minutes)
+        ... with extra girls ($350)         one or two more women come along
+        Clear the club for us ($5000)       only Vicki, see 8.6
+        Bring Lucia's Twin                  only Lucia: a second Lucia with other hair,
+                                            other tattoos and her own clothes
+
+    Payment is taken when you send her home. With extra girls the whole booking costs
+    $350 instead of her own price, however many come. The phone puts itself away after
+    the booking (can be switched off).
+
+8.4 Teleport and "bring her here"
+    Both only work while a booked partner waits at her meeting point; the teleport only on
+    foot. Bringing her costs $150.
+
+8.5 Extra girls
+    A booking with extra girls brings one or two. Key 1 calls more in free roam while
+    your booked partner follows you, or during a booked scene with Jason. Once the
+    available dancer roster is full, the key shows a message. In a scene, each takes a free place
+    from the middle, looks at you, plays a solo loop and changes it every 2 to 5 minutes.
+    They appear 9 to 14 m away (2 to 6 m indoors) and walk over, one after the other with
+    at least 5 s in between. They follow you with the partner and leave with her. If a pole is within 8 m, one of
+    them dances there instead.
+
+8.5.1 Invite Boy For Her
+    Walk to within 3 m of a dancer who came with the booking or was called with 1.
+    The closest eligible dancer gets the prompts when she is at least as close
+    as the booked partner. Approach the booked partner for her prompts.
+    Lucia's twin and the automatic dancers of a cleared club are excluded.
+
+    X invites one of the ten men on Lucia's Fappages list. She waits in
+    place while he comes over. Press it again during the approach to cancel.
+    When he arrives, both follow you on foot. At the spot you want, get within
+    3 m of both and use X on Start Intimacy. Before starting, RB + R3
+    on Send Guest Away dismisses him. Multiple pairs can run at once. Running
+    pairs continue during your own scene. Its controls are yours alone.
+
+    In free roam on foot, press RB + R3 near either partner to edit that pair.
+    Your character stays put. Use your own stage, pack, speed, voice and orgasm
+    keys from 7.3 and 7.4. Hold RB and move the sticks to adjust the position.
+    RB + R3 now changes the target (both, dancer, man), RB + L3 resets it.
+    LB + D-pad Right cycles the woman's Fappages roster. LB + D-pad Left cycles
+    the male escorts. The current position, animation, speed and voice stay with
+    the pair. A replacement woman starts with her own outfit.
+    LB + B or Backspace leaves the editor. You can walk away or start your own
+    scene. The pair keeps its position, voice, angle, outfit and animation.
+
+    The same scene HUD shows the selected pair, voice, position, speed, orgasm
+    status, angle adjustment, movement target and controls. It follows your HUD
+    and Extended Info settings. Changing clothes also shows the four outfit rows.
+    RB + Y cycles tops, RB + A bottoms, RB + X shoes and RB + B tattoos.
+    Press once to advance or twice quickly to go back, just like in your scene.
+    Each pair has its own choices. They do not overwrite a saved outfit.
+    The usual angle keys (erect_down / erect_up) adjust the man's angle by 5
+    degrees per press. In this editor the unmodified D-pad Down / Up works too
+    if free. LB + Down / Up still changes speed, RB + Down / Up changes height.
+
+    Outside the editor, X on Stop Intimacy releases just that dancer.
+    She rejoins your group and puts her clothes back on. Chosen tattoos stay.
+    He walks a few metres away and disappears, after eight seconds at the latest
+    if blocked. Dismissing the booking ends its pairs and removes the guests.
+
+    The booked partner's Send Home prompt appears on foot within 1.5 m.
+    With extra dancers, hold LB + X for 0.7 seconds at the Send Home prompt.
+    X alone cannot dismiss the group. If you have configured a two-button Send
+    Home combination, hold that instead. The keyboard shortcut is unchanged.
+
+    Extra Girl Volume and Extra Girl Orgasms apply separately to each pair.
+    All Animations includes the furniture poses. Without it, floor scenes use
+    the usual bed/general packs. You can change both new controller shortcuts
+    in Mod Settings > VISF+ or use pad_pair_toggle and pad_pair_edit in the INI.
+    View is named Back in the INI. Leaving the editor uses End Scene.
+
+    To send one dancer home, get closer to her than to the booked companion
+    and hold LB + X (or your configured Send Home combo) at her named prompt
+    for 0.7 seconds. Her invited guest leaves too. The booking continues.
+
+8.6 Clear the club (Vicki, $5000)
+    Put the phone away; then you are brought to her club in Port Gellhorn. While the
+    booking runs and you are within 350 m, people on foot within 250 m are removed. People
+    in vehicles, you, Vicki and the girls of the booking stay. Every 2 to 6 minutes one
+    more dancer arrives, five at most. Nothing is removed during a mission.
+
+8.7 Club dancers
+    In a scene at a strip club, 2 to 3 dancers come over after 30 to 120 s and dance.
+
+8.8 Changing the partner
+    LB + D-pad Right turns the partner into a random other woman; she keeps her place and
+    the scene goes on. It takes 2 to 4 s, longer the first time. Like a deck of cards, the
+    same one does not come again before the others were there. Vicki brings her own voice
+    folder if there is one; afterwards your earlier voice comes back.
+    Lucia gets the hair, tattoos, piercings, make-up and clothes of your own story.
+
+8.9 Clothes and tattoos
+    Four keys change top, bottom, shoes and tattoos from your list intimacy-clothes.txt.
+      - The order is random; none comes twice in a session before all were there.
+      - Two quick presses go back: up to five pieces, then her own, then off.
+      - Delete (press twice within 4 s) removes the current entry from the list for good,
+        also from saved outfits. The line is kept in intimacy-clothes-deleted.txt; copy it
+        back to undo it.
+      - What you choose is saved under her name and worn again next time.
+      - Strangers have no name, so nothing is saved for them.
+      - Not every piece fits every body. Some cut through the skin or through other
+        pieces, and animations pass through clothes that stay on.
+      - A piece worn only by NPCs is known to the game only while a character with it is
+        loaded. The first time it can take a few seconds; after 12 s the mod gives up.
+
+    Lucia, when you play her: with "Keep Lucia's Clothes and Tattoos" on, she always wears
+    the outfit saved under [Lucia], also after loading. If the game changes her clothes,
+    the chosen ones return within about a second. Choose "Original" for a category, or
+    switch the option off, before you use wardrobes and shops normally. The same outfit
+    applies to the Lucia you book as Jason.
+
+8.10 Voices
+    The partner's moans, phrases and orgasms come from WAV files, one folder per voice.
+    "Auto" gives every woman a fixed voice. Moans follow the tempo of the position, dirty
+    talk has five levels, companions also talk on foot and in the car, and greet you.
+    All of it gets quieter with distance and stops in the pause menu and on the map.
+    Shipped: Jessica (EN) and Roxy (EN). Your own folders whose name starts with
+    "Secret Girl" only appear with "Secret Girl Voice" on.
+    The folder voices\generic is special: it is the voice of the extra girls, not a
+    partner voice. It is not shipped; without it they borrow the other voices.
+
+8.11 Orgasm
+    Available once a position has run for 15 s. It speeds up, plays the clip, slows down
+    and returns to normal. The long version uses the folder longOrgasm, or the longest
+    normal clip. "Her Auto Orgasm" triggers it by itself at random times.
+
+8.12 420
+    B gives Jason a joint. He smokes every 5 to 10 s, also in the next scenes, until you
+    press B again. Smoke, a swaying camera, muffled sound and colour effects can each be
+    set or switched off. All of it wears off within 30 to 60 s.
+    WARNING: "Screen Effects" shows moving colours and pulsing light. Switch it off if you
+    are sensitive to light.
+
+8.13 Flashlight
+    Light from the camera without a visible lamp. Four colours, three power levels. It
+    goes out when the scene ends.
+
+8.14 Pole dance, twerk, street clients, club job (as Lucia)
+    Lucia, and Mandy or Vicki through Character Swap, can dance at poles, twerk on the
+    street, be approached by drivers, and take shifts at The Jack of Hearts. Her Fappages
+    app has its own mode. The official author calls these parts work in progress.
+
+8.15 HUD
+    A small panel at the bottom left. In scenes it hides after 4 s (adjustable) and comes
+    back on a change of voice, position or girl. "Extended Info" shows more lines.
+    Its look follows the menu overlay of Kerosene (by ACDevkit and contributors).
+
+
+================================================================================
+9. THE MENU: PAUSE MENU > MOD SETTINGS > VISF+
+================================================================================
+
+  Basics       Intimacy Framework (main switch), Auto Undress Actors, Animation Pack,
+               All Animations, Auto Size & Clip Alignment, Male Genital Rig Posing,
+               Breast Jiggle Physics, Booty Jiggle Physics,
+               Apartment Furniture Prompts, Dismiss All Followers
+  HUD          VISF+ HUD, HUD Auto-Hide, HUD Above Minimap, Extended Info,
+               Scene Status Notifications, Button Hint Toast
+  Partners     Mandy Sink Mission Hook, Mandy Phone Contact, Club & Street Flirting,
+               Flirt Rejection Chance, Phone: Close After Booking, Club Dancers
+  Lucia        Keep Lucia's Clothes and Tattoos, Pole Dance & Street Twerk,
+               Street Escort Solicitation, Strip Club Job, Lucia Fappages Mode
+  Voice        Partner Voice, Voice Volume, Secret Girl Voice, Personal Naming, Dirty
+               Talk Frequency, Companion Dirty Talk, Phrases Over Moans, Her Auto Orgasm,
+               Extra Girl Orgasms, Extra Girl Volume, Voice Click Filter, Native GTA
+               Moans, Jason Voice, Extra Voice Variety
+  Sounds       Oral Sounds, Clapping Sounds, Scene Sound Volume, Distance Volume
+  420          420, Smoke, High, Screen Effects, Screen Colours, Wear-off Time, Game
+               Screen Effect, Muffled Sound, Turn Joint Around
+  Camera       Scene Orbit & POV Camera, Flashlight Colour, Flashlight Power
+  Controller   Controller Rumble, DualSense HD Haptics, DualSense Adaptive Triggers
+  Keys         Show Keybinds, KB+M Preset, Controller Preset, and one row per action
+               ("Pad: ..." and "KB+M: ...")
+
+Each entry shows a help text in the game. Changes work at once and are saved in
+mods\intimacy\settings. Note: "Jason Voice" and "Extra Voice Variety" only matter while
+"Native GTA Moans" is on.
+
+
+================================================================================
+10. FILES YOU CAN EDIT
+================================================================================
+
+Make a copy before you edit. Use a plain text editor (Notepad). Edit settings with the
+game closed, because the mod also writes to them. Do not edit the files marked "written by
+the mod" in chapter 4 unless this chapter says so.
+
+10.1 intimacy-clothes.txt
+    Four sections: [Tops], [Bottoms], [Shoes], [Tattoos]. One entry per line:
+
+        Name in the HUD = PIECE // comment
+
+    PIECE is one of:
+        0E1A2B3C               an item from the game's shops (its ID)
+        0E1A2B3C:44E21C90      an item only NPCs wear (ID:variant)
+        girl:Name              everything this Fappages woman wears in that category
+        PIECE + PIECE          several at once
+    Find IDs in intimacy-clothes-catalog.txt and intimacy-clothes-seen.txt.
+
+10.2 intimacy-clothes-saved.txt
+    One block [Name] per woman. Delete a line to give her back her own piece in that
+    category, or the block to give her back her own look.
+
+10.3 intimacy-keys.ini and intimacy-voices.ini
+    Explanations are in the files. "preset = custom" is needed for your own keys.
+
+10.4 voices\<Name>\
+    The folder name is the name in the menu. One folder with at least one WAV is a voice.
+        moans\foreplay, oral, slow, normal, fast
+        phrases\tease, sex, after
+        orgasm, longOrgasm (optional), greeting
+        chatter\general, car, pullover
+    Format: WAV, 16 bit PCM or mu-law, best mono. File names are free. If a moan folder is
+    missing, the nearest one is used; if a phrase folder is missing, she says nothing.
+    Names beginning with "Secret Girl" need the switch "Secret Girl Voice",
+    names containing "Personal" need "Personal Naming".
+    The VOICE-PROMPTS files contain ready texts for making a voice with MiniMax or
+    ElevenLabs.
+
+10.5 sounds\
+    Loops in veryslow, slow, normal, fast, veryfast. Several files in a folder alternate.
+
+10.6 packs\<pack>\pack.json
+    Top level:     id, name, anchor_type (bed, couch, chair, table, wall, car_front,
+                   car_rear), stages (the positions in their order)
+    Per position:  id, label, file, loop, default_speed, strip (none, top, bottoms,
+                   bikini, full), actor0_offset (man) and actor1_offset (woman) as
+                   [right, forward, up] in metres, penis_bend_deg
+                   optional: oral_mouth_open, oral_role, contact_mode
+    The label also decides about sound and voice ("kiss", "blowjob", "cowgirl", ...).
+    A character floats or sinks in: change the third number of its offset by 0.02 to 0.05.
+    JSON is strict: no comma after the last entry of a list.
+
+10.7 solo\
+    Every .panim file here and in subfolders is used; the folder is read at each scene
+    start. Keep at least two files. None ship; convert them with tools\skyrim-port
+    (lists: solo_extra_girl.txt and solo_extra_girl_lying.txt). Without them the extra
+    girls stand idle next to a scene.
+
+
+================================================================================
+11. HOW IT WORKS TECHNICALLY
+================================================================================
+
+11.1 Start
+    1. VODKA loads every DLL in mods before the game program.
+    2. VISF+.dll waits until VODKA loads the game. For this it replaces one entry in
+       VODKA's import table (LoadLibraryExW) in memory.
+    3. It places a one-time jump at the game's entry point (offset 0x56A1EC8, 14 bytes).
+    4. Just before the game runs its first instruction, the mod sets its hooks.
+    5. It loads intimacy\bbc_mods.dll and hands it its six plugin functions. The other BBC
+       plugins ask for a module of that name, because the mod used to be called that.
+    6. It starts the plugins of the official BBC Mods release, if they are there.
+    No game file is changed. Everything happens in memory and is gone after the game ends.
+
+11.2 Hooks
+    A hook is a jump at the start of a game function that leads into the mod, which then
+    normally calls the original. VISF+ itself sets 46. The important ones:
+        crSkeleton::Update                  writes the pose of both characters
+        crExpressions::ProcessAll           faces and mouths
+        camManager::PropagateFrame          scene camera
+        CControl::Update                    blocks game controls during a scene
+        a script function ("pump")          lets the mod run on the game's script thread
+        UI item creators                    phone apps, contacts and chats
+        CanPedBeDeleted, QueueDestroy ...   protect the partner during a scene
+        task, clip and timer functions      pause what would disturb a scene
+        outfit functions                    stop the game from re-dressing her mid-scene
+
+11.3 Safety checks
+    Each place in the game program is stored with the bytes expected there. If they do not
+    match, that hook is left out and the log says so. Memory of the game is read through
+    functions that check the address first. If another mod has already hooked a function,
+    VISF+ chains itself behind it. These checks reduce the risk; they cannot exclude
+    crashes.
+
+11.4 What happens in a scene
+    Start: choose partner and place, test the floor and free space, save both characters'
+    clothes, load looks and body parts, stop their own movement.
+    Every frame: take two frames of the animation, blend them, turn every bone, add the
+    offsets, aim and collision corrections, physics, face and breathing, then the camera.
+    End: give back clothes (or leave the chosen ones), movement, controls and camera.
+
+11.5 The animation format .panim (little endian)
+    Header, 32 bytes:  "PANM", version u16 (1), flags u16 (bit 0 = loop), frames per
+                       second f32, frame count u32, actor count u16, reserved u16, track
+                       count u32, duration f32, reserved u32
+    Per actor, 32 b.:  offset x y z f32, yaw f32, track count u16, rig kind u16, 12 bytes
+                       reserved
+    Per track:         bone hash u32, channels u8 (bit 0 rotation, bit 1 position), 3
+                       bytes padding, then for all frames rotation x y z w f32, then for
+                       all frames position x y z f32
+    Limits: 1 to 4 actors, at most 100,000 frames.
+
+11.6 Sound
+    The mod plays its own files through Windows on the DEFAULT audio device, not through
+    the game. That is why distance only changes the volume (no left/right, no echo), and
+    why a change of the default device matters.
+
+11.7 HUD, smoke and screen effects
+    These are transparent windows above the game that let clicks through. They do not hook
+    the graphics driver.
+
+11.8 Clothes
+    Each piece is an item with an ID and a variant. The mod asks the game to load the
+    wardrobe that has it, waits until it is known, and lets the game put it on in one
+    step. It remembers what was worn before.
+
+11.9 Creating people
+    New characters are created through the game's own function on the script thread. Since
+    3.5.1 the mod first checks that the game's people system has no unfinished job, and
+    otherwise waits a moment.
+
+11.10 Source overview (mods/intimacy/src)
+    lib.rs scene logic, menu, hooks      rva.rs addresses, checks, game calls
+    skeleton.rs poses, physics           pack.rs packs and .panim
+    camera.rs cameras                    face.rs faces
+    undress.rs taking off / putting on   clothes_*.rs clothes keys, list, saving
+    bootycall.rs booked partner          extra_girl.rs extra girls
+    extra_girl/pairs.rs                  invitations, editor, playback and departures
+    fappages.rs, pester.rs, phone.rs     phone apps and chats
+    voice_pack.rs, scene_sfx.rs          voices, loops
+    audio_out.rs sound output            climax.rs orgasm sequence
+    partner_swap.rs, lucia_look.rs       changing the partner, Lucia's look
+    club_clear.rs, club_dancers.rs       clubs
+    escort.rs, pole_npc.rs, strip_club.rs  Lucia's jobs, poles
+    smoke.rs, smoke_fx.rs                420
+    flashlight.rs, hud.rs, keybinds.rs   light, HUD, keys
+    gamepad.rs, dualsense.rs, haptics.rs controllers
+    furniture.rs, furniture_catalog.rs   places for scenes
+
+
+================================================================================
+12. HOW IT WAS MADE
+================================================================================
+
+12.1 Base
+    The base is the public source code of BBC Mods by fxceless and contributors, written
+    in Rust. VISF+ was begun on 14 December 2026 under the name "VISF Teleport Edition"
+    and renamed the next day. New official releases were merged in several times.
+
+12.2 The additions
+    The additions were programmed with the help of an AI (Claude by Anthropic, in Claude
+    Code, and in later versions also another AI assistant), step by step, from the wishes, test
+    reports, logs and crash reports of one player.
+
+12.3 How functions of the game were found
+    By studying the game program of build 1.0.2.1, and from open projects: BBC Mods,
+    Kerosene (item catalogue), ViceHook (script interface) and public native databases.
+    New places were compared with the real program file before use.
+
+12.4 Animations
+    - 15 packs (142 positions) are the official VISF packs.
+    - "Skyrim V1" (22) and "Skyrim V2" (15) were converted with tools/skyrim-port from
+      Skyrim SexLab packs: Billyy, Leito and Nibbles in V1. The tool reads the Havok files
+      and maps each bone to the GTA skeleton. It was calibrated with 16 figures that
+      already existed in both formats; the difference was at most 0.32 degrees per bone.
+      Only consensual animations were used. These packs are NOT in this release: the
+      animators' permission is needed to pass them on. Convert them yourself from your
+      own copies (see 13, "New positions").
+    - Height and distance were calculated, not set by eye. Small errors are normal.
+    - The 13 solo loops come from the same tool (not shipped either, see 10.7).
+
+12.5 Voices
+    All spoken clips are computer generated (text to speech). Roxy is a designed voice and
+    not a real person. The scripts are in tools/voice-gen; the key for the service is
+    taken from an environment variable and is never stored in the project.
+
+12.6 Scene sounds
+    Also computer generated (ElevenLabs sound effects). A script cuts single sounds out of
+    the generated recordings, sorts them by measured values and lays them out in an exact
+    rhythm, so that every loop has a known tempo and repeats without a seam.
+
+12.7 Clothes data
+    Generated by scripts/gen_clothes.pl from Kerosene's wardrobe catalogue (MIT licence).
+
+12.8 Testing
+    For 3.5.1: 343 automatic tests of VISF+ passed (4 skipped), plus the tests of the
+    other modules. The start was checked with a small stand-in for VODKA and the real game
+    program: all 46 hooks matched. Automatic tests cannot show how something looks in the
+    game; see chapter 16.
+
+
+================================================================================
+13. BUILDING IT YOURSELF
+================================================================================
+
+  Needed:  Rust (stable, MSVC), Microsoft C++ build tools, Git. VISF-Plus-Setup.bat
+           installs them.
+  Build:   Build.bat     result: dist\VISF+.dll, dist\bridge\bbc_mods.dll and a zip
+  Test:    cargo test --lib --manifest-path mods/intimacy/Cargo.toml
+  Install: Install.bat
+
+  For a new version, change:
+    - VISF_PLUS_VERSION in mods/intimacy/src/lib.rs and the two tests that check it
+    - the version in scripts/install.ps1
+    - README.md and this guide
+
+  New positions:  add a line to tools/skyrim-port/skyrim_v1.txt or skyrim_v2.txt, then
+                  skyrim-port build <list> calibration.txt <source folder> <pack folder>
+  New voices:     the prompts in voices\ or tools/voice-gen
+
+  Environment variables for tests: BBC_INTIMACY_PACKS, BBC_INTIMACY_VOICES,
+  BBC_INTIMACY_SOUNDS, BBC_INTIMACY_SOLO, BBC_INTIMACY_KEYS_INI, BBC_INTIMACY_VOICES_INI,
+  BBC_MODS_INI point to other files; BBC_MOD_INTIMACY=1 switches the mod on.
+
+  After a game update the addresses in rva.rs and in the other modules must be found again.
+  Never remove the byte checks to "make it work": that leads to crashes.
+
+
+================================================================================
+14. WORKING TOGETHER WITH OTHER MODS
+================================================================================
+
+  Kerosene         Works. Provides ViceHook. Its own model changer can fight with
+                   Character Swap: change Lucia's or Jason's model in only one of them.
+  ViceHook         Needed for some functions (see 2).
+  Homestead        Independent of VISF+. Make a savegame backup before using it.
+  BBC plugins      Chainsaw, Custom Radio, Lucia Emotes, Car Wardrobe, Salon Plus and Body
+                   Studio (separate DLLs of the official release) are started by VISF+.dll.
+  Classic Mode,    Only inside the official bbc_mods.dll, which cannot run next to VISF+.
+  First Person     VODKA has its own first-person view (F10 > Display > Camera, F7).
+  Open All         A separate mod by AvixWinner. Opening places the story keeps shut can
+  Interiors        disturb missions.
+  Official         Must not be there together with VISF+. Two copies would set the same
+  bbc_mods.dll     hooks. The helper mods\intimacy\bbc_mods.dll is something else and
+                   belongs there.
+  Clothes mods     Anything that dresses Lucia competes with "Keep Lucia's Clothes and
+                   Tattoos". Switch that option off if she keeps changing.
+  Frame generation Crashes inside the NVIDIA driver (nvwgf2umx.dll) were seen with
+  and ReShade      3x/4x frame generation through MFG Unlocker and with ReShade add-ons.
+                   Test with 2x and without ReShade first.
+
+
+================================================================================
+15. SAVEGAMES, STORY AND MONEY
+================================================================================
+
+  - The mod does not edit savegame files. Contacts, ads and chats exist only while it
+    runs.
+  - The game itself saves the results: money spent or earned, and the clothes Lucia wears.
+    If you switch "Keep Lucia's Clothes" off and load an older savegame, she can still
+    wear the chosen outfit in it.
+  - Before removing the mod: switch "Keep Lucia's Clothes and Tattoos" off in the game,
+    wait until she has her own clothes back, set Character Swap back to the original
+    characters, then save.
+  - The Mandy hook changes the end of one mission (her sink). Switch it off to play that
+    mission as it was made.
+
+  - End scenes and send partners home before you start a mission or save.
+  - Keep more than one savegame, and a copy outside the game folder.
+
+
+================================================================================
+16. KNOWN LIMITS, AND WHAT HAS NOT BEEN TESTED IN THE GAME
+================================================================================
+
+  Limits
+  - Large groups need more space. Use an open area when calling many dancers.
+  - Hands and feet do not always touch exactly; body sizes differ.
+  - Sound loops follow the tempo, not each single movement.
+  - Solo loops on the ground can reach into walls in small rooms.
+  - In Jason's scenes the arm with the joint can pass through the partner.
+  - Pole figures were made for Lucia's body; other hands can be beside the pole.
+  - Viper's ad has no picture, because the game has none.
+  - With DLSS Ray Reconstruction the flashlight can "breathe" slightly.
+  - Strangers on the street have no name, so no outfit is saved for them.
+
+  Built and tested automatically, but not confirmed in the game at the time of writing
+  - pair editor and visibility changes (3.6.1), especially hair, jewellery and camera angles
+  - the protection against freezing when a person is created (3.6.4; the first one, of
+    3.5.1, was not enough)
+  - random clothes order and the delete key (3.5.0)
+  - most of what came with the official versions up to VISF 0.1.23 (3.3.0)
+  - the new sound output (3.2.3) and the fix for the crash at scene start (3.2.2)
+
+  The two crash fixes concern rare coincidences. A few good starts are no proof.
+
+
+================================================================================
+17. TROUBLESHOOTING
+================================================================================
+
+  The mod is not in the menu
+    Is mods\VISF+.dll there, without ".disabled"? Is it on in the VODKA launcher? Does
+    bbc-mods.log have a new date? If the log names the official version, look for
+    bbc_mods.dll or xinput1_4.dll next to vodka.exe and run Install.bat.
+
+  Other BBC plugins are missing
+    Is VISF+.dll on, and is mods\intimacy\bbc_mods.dll there?
+
+  The HUD is not visible
+    Use borderless or windowed mode. Is "VISF+ HUD" on? In scenes it hides by itself.
+
+  A key does nothing
+    Look at the HUD or the menu for the current key. Many work only in a scene, some only
+    for Jason or Lucia. Check that no other mod uses it.
+
+  The position does not change with the controller
+    LB + D-pad Left/Right belong to the girl change. Set other buttons (see 7.3).
+
+  No voice
+    Voice Volume? Distance? Is the right device the Windows default? Are there WAV files
+    in the folder? Muted in the Windows volume mixer?
+
+  Crackling sound
+    First find out if it also happens without mods and with another device. In one case
+    the cause was not a mod: a controller's receiver was on the same USB hub as a wireless
+    headset's receiver. Use ports on different hubs or directly on the PC. Only if
+    crackle is inside a voice file, try "Voice Click Filter". If the mod's own sound
+    runs empty, the log says "intimacy[sound]: ... ran dry".
+
+  Characters float or sink in
+    Hold RB and use the sticks, or the numpad. Permanently: offsets in pack.json (10.6).
+
+  Lucia keeps changing back
+    That is "Keep Lucia's Clothes and Tattoos" (8.9).
+
+  The game freezes and closes after about 30 seconds
+    VODKA ends a game that no longer answers. Keep the log and VODKA's crash files.
+    Up to 3.6.3 this could happen when the mod created a person (booking, calling).
+
+  The game crashes
+    1. Copy bbc-mods.log, ViceHook.log and VODKA's crashes.log at once.
+    2. Note what you did and at what time.
+    3. Try again with VISF+ switched off in the launcher. Still crashing: not VISF+.
+    4. Otherwise switch single functions off, beginning with the one you used.
+    5. A module name such as nvwgf2umx.dll in the report points to the NVIDIA driver.
+
+  Reset all settings
+    Close the game, rename mods\intimacy\settings, run Install.bat. Your lists are then in
+    the renamed folder. Check that "Intimacy Framework" is on in the menu afterwards.
+
+  Useful words to search for in bbc-mods.log
+    intimacy[pair]  intimacy[voices]  intimacy[hud]  intimacy[sound]  intimacy[spawn]  intimacy[extra]
+    intimacy[dancers]  intimacy[lucia]  intimacy[hold]  intimacy[pole-npc]  intimacy[sfx]
+
+
+================================================================================
+18. VERSION HISTORY
+================================================================================
+
+  1.0.x  14-16 Dec 2026   Teleport to the partner, HUD, voice folders, orgasm keys, sound
+                          loops, extra girls, Skyrim packs, 420, clear the club, Lucia and
+                          Vicki by key, quick start with the nearest person
+  2.0    16 Dec           Drawn smoke, Lucia's story look
+  2.1    16 Dec           Pester women as Fappages ads (later reduced)
+  2.2    16 Dec           Muffled sound; strangers are held during a scene
+  2.3    16 Dec           Lucia's twin, "Completely Nude" on A, click filter
+  2.4    17 Dec           Scenes with extra girls, faces and hair, camera pan, clothes key
+  2.5    17 Dec           Booked Lucia keeps a changed look; crash fix at scene start
+  2.6    17 Dec           420 as a mode, automatic orgasm, HUD auto-hide, field of view,
+                          new Fappages list
+  2.7    18 Dec           Official VISF 0.1.11 to 0.1.15
+  3.0    18 Dec           Official 0.1.16 and 0.1.17, poles for everybody, flashlight, Viper
+  3.1    19 Dec           Clothes and tattoo keys, saved outfits, step back, more clothes
+  3.2    20 Dec           Lucia keeps her clothes, crash fix, new sound output
+  3.3    20 Dec           Official VISF 0.1.18 to 0.1.23
+  3.4    20 Dec           Everything in the mods folder; the DLL is called VISF+.dll
+  3.5.0  20 Dec           Random clothes, delete key
+  3.5.1  20 Dec           Protection against freezing when a booked woman is created
+  3.6.0  20 Dec           Independently looping pairs, pair editor and spectators
+  3.6.1  20 Dec           Pair HUD, outfit and angle controls, visibility and hair
+                         fixes, hold to dismiss a group, departing guests
+  3.6.2  20 Dec           The closest dancer's prompts take priority over Send Home
+  3.6.3  20 Dec           Dancer and guest follow you until Start Intimacy
+  3.6.4  20 Dec           Freeze while a person is created fixed at its cause (the
+                         protection of 3.5.1 was not enough); X instead of LB + View
+  3.6.5  20 Dec           Women appear further away and one after the other
+  3.6.6  20 Dec           Invited men and extra dancers use ViceHook's async spawner
+  3.6.7  20 Dec           Booked companions spawn asynchronously and join after initialization
+  3.6.8  20 Dec           Send individual dancers home with the held Send Home combo
+  3.6.9  20 Dec           Call from the full available dancer roster. Bookings bring one or two
+  3.6.10 20 Dec           Key 1 also calls dancers in free roam with a booked follower
+  3.6.11 20 Dec           Independent pair audio stops at 40 m from the player
+  3.6.12 20 Dec           Cycle the woman and man separately in the pair editor
+  3.6.13 21 Dec           Rebuild body descendants before clothing in the main scene
+  1.0.0  Dec 2026         First public release (= 3.6.13); only the English voices
+                          Jessica and Roxy, no Skyrim packs or solo loops
+
+
+================================================================================
+19. LICENCE, CREDITS, SHARING
+================================================================================
+
+  Licence of the code: GNU General Public License, version 3 (GPL-3.0). If you give the
+  DLL to somebody, you must also offer them the complete source code of your version under
+  the same licence, and keep the notices. There is no warranty of any kind.
+
+  Credits
+    BBC Mods and VISF            fxceless and contributors (GPL-3.0)
+    Kerosene                     ACDevkit and the Kerosene contributors (MIT): clothes
+                                 data, and the menu overlay the VISF+ HUD is styled after
+    ViceHook (script interface)  its authors (MIT)
+    Skyrim animations            Billyy, Leito, Nibbles
+    Voices                       generated with text-to-speech services
+
+  Before you share anything
+    - The GPL covers the code, not automatically animations, voices and sounds.
+    - The two Skyrim packs and the solo loops are for personal use. Passing them on needs
+      the permission of the animators; that is why they are not in this release.
+    - Do not share voice packs made from a real person's voice without that person's clear
+      consent, above all not with sexual content. Voice services also forbid this.
+    - Remove your own settings, logs and backups first; they can contain folder names and
+      personal choices.
+    - It is an adult mod. Share it only where that is allowed, and only with adults.
+    - VISF+ is not official. Do not report its faults to the authors named above, and not
+      to the makers of the game.
+
+
+================================================================================
+20. GLOSSARY
+================================================================================
+
+  Anchor      the kind of place a pack was made for (bed, couch, wall, ...)
+  Build       one exact version of the game program
+  DLL         a program library that is loaded into another program
+  Fork        an independent branch of somebody else's project
+  Hook        a jump that leads a function of the game into the mod
+  NPC / ped   a character the game controls
+  Pack        a folder with positions and a pack.json
+  POV         camera from a character's eyes
+  Preset      a ready set of keys
+  Upstream    the official project a fork comes from
+
+End of the guide.

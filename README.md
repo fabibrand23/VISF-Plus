@@ -1,334 +1,436 @@
-# bbc-mods
+# VISF+ v1.0.0
 
-In-game pause-menu **Mod Settings**, gameplay mods, a universal DLL mod loader, and **BBC Mod Manager** for **[LarpCity (LARP)](https://github.com/larpcity/larp/releases)** and **[VODKA](https://github.com/skuza-oss/vodka/releases)**.
+**An extended, unofficial edition of VISF (VI Sex Framework) for Grand Theft Auto VI on VODKA.**
 
-> [!IMPORTANT]
-> **No Support for Third-Party Mods or Other Frameworks:** We do **not** provide support or compatibility for other mods or other people's frameworks/loaders. Do **not** ask or open issues requesting support for external mods or frameworks — it will not happen.
+> [!WARNING]
+> **Adults only (18+).** This mod adds explicit scenes between adult characters to the game.
+> Do not download or share it if that is not legal where you live.
 
-## Included Mods
+VISF+ is a fork of [fxceless/bbc-mods](https://github.com/fxceless/bbc-mods) (BBC Mods v0.7.61 / VISF v0.1.23).
+It keeps VISF and the parts VISF needs (Undress / Character Swap / Wardrobe and the Mod Settings
+menu) and adds a camera, a flashlight, a better Fappages roster, outfit and tattoo cycling with
+NPC clothes, voice packs, a HUD and much more. It is one DLL that lives entirely in VODKA's `mods`
+folder: no extra loader and no mod manager. The other BBC Mods (Classic Mode, First Person,
+Chainsaw and the rest) are not part of it; see [Also uses mods](#also-uses-mods).
 
-| Module | What it does |
-| --- | --- |
-| **Mod Settings** (`src/pause_entries.rs`, `src/native_screen.rs`, `src/switches.rs`) | Adds a native **Mod Settings** entry to the pause menu (ESC), directly below **Settings**. Every installed mod gets its own tab with toggles and choices, controller and keyboard support, instant live changes (no restart), and persistence in `mods.ini`. |
-| **Custom Radio & Free Spotify** (`mods/custom-radio`) | Adds native **Spotify**, **YouTube**, and **Local Music / Web Stream** stations straight into the game's Radio Wheel, a **native Radio app on Jason's smartphone** (full-screen player with album art, progress bar & native `A` / `D-Pad` / `R3` / `B` prompts, chaining cleanly with VISF's Pester & Fappages), **and physical world radio sets** (house/gym radios within 25 m with squared distance fade & native `Y` volume). Features dedicated custom icon tiles (no vanishing stock icons, safe with *The Vault*), native station names, headphones mode on foot (`RB + D-Pad Down` or phone Play/Pause), native help text notifications (track & volume, configurable for on foot and in vehicles), 12 in-game languages matching the game's language setting, live framed Spotify album art, car radio on/off switch detection, controller `RB` chords (`RB + D-Pad Right/Left/Down/R3`), car-radio loudness calibration, and dynamic ducking during phone calls, dialogue, and cutscenes. Works with **Free Spotify** (`open.spotify.com` or Desktop app), YouTube playlists/videos, and local MP3/WAV/FLAC/M4A/OGG folders. Includes the noob-friendly **`Edit-Radio-Stations.cmd`** GUI Station Editor (also launchable with 1 click inside BBC Mod Manager). |
-| **Undress, Character Swap & Wardrobe** (`mods/undress-wardrobe`) | Adds a dedicated **CLOTHES** tab to the loadout wheel (`WEAPONS \| ITEMS \| CLOTHES`, cycled with `RB` / `Q`, toggle live with `A`/`Cross`/`Enter` or `D-pad Down`; works in both Hold and Hold & Release loadout modes); lets Lucia play as **Lucia**, **Mandy**, or **Vicki** via **Mod Settings → Undress** while keeping each character's own body shape, skin, nipples/areolas, and exact skin-tone-matched genitals intact; and adds a **Mandy and Vicki** mix-and-match tab (33 outfits & individual pieces) to Lucia/Mandy/Vicki's safehouse wardrobe. |
-| **Car Trunk Wardrobe** (`mods/car-wardrobe`) | Stand behind your **Personal Vehicle** or **last-driven vehicle** for a native 3D floating **`Wardrobe`** button prompt (`INPUT_CONTEXT_X` — Keyboard/Mouse, Xbox & DualSense) that **instantly** opens the game's real **Safehouse Wardrobe** right at the back of your car (using background native asset & catalog pre-warming). Works for **Jason**, **Lucia**, **Mandy**, and **Vicki** with full savegame persistence, **VI CBBE Body Studio & Naked Wardrobe**, and the **Mandy and Vicki** tab. Toggleable anytime under **Pause Menu → Mod Settings → Car Trunk Wardrobe**. |
-| **Lucia Emotes** (`mods/lucia-emotes`) | Adds a **100% native 4th `EMOTES` tab** directly inside the loadout radial wheel (**`WEAPONS \| ITEMS \| EMOTES \| CLOTHES`**, cycled with `RB` / `Q`) for **Lucia** and female character swaps (**Mandy**, **Vicki**, etc. — automatically hides on **Jason**). Features **8 custom 128×128 MSAA radial icons**, **71 native `anim.rpf` clips** (**Twerk**, **Seductive Dance**, **Strip & Tease**, **Floor & Lounge**, **Flirt & Model**), **12 included solo `.panim` poses** (plus drop-in `mods\lucia_emotes\poses\` support with optional breast/butt spring physics), **5 native `FaceEngine` moods**, native bottom-right **`CUiPrompt`** controls (`Y`/`E` Next Variant, `X`/`R` Facial Mood, `B`/`V` Stop), and live toggles under **Pause Menu → Mod Settings → Lucia Emotes**. |
-| **Classic Mode** (`mods/classic-mode`) | Play it the old-school way. Independent switches in **Mod Settings** & **BBC Mod Manager**: **Free combat** (guns work everywhere — no-weapon areas, calm zones, and protected targets no longer stop you), **Steal any car** (steal any vehicle including neighborhood and locked cars using vanilla the Xbox title break-in/minigame mechanics with full police alerts), **Kill essential characters**, **Kill mission allies**, **Free karma** (no negative reputation or relationship changes), and **Reset karma & relationship to positive max** (maxes Jason & Lucia's relationship to 100/100 and resets reputation/temperament stats to positive max immediately and on save load). |
-| **First Person** (`mods/first-person`) | First-person camera on foot and in vehicles as camera view 4 of the game's own camera selector (hold D-pad down + X, or keyboard Z / Down arrow + Space), or press **F4** directly. Stays on while aiming, shooting, and entering/exiting vehicles. |
-| **Chainsaw Weapon (WIP)** (`mods/chainsaw`) | **Work In Progress (WIP)** native playable gas Chainsaw (`prop_am_chainsaw_01a`) added directly to the game's Weapon Wheel (**Melee wedge**, coexisting alongside your Hunting Knife with a custom 256×256 icon and `"Chainsaw"` label). Includes embedded Vice City 2-stroke pull-start, idle, and rev audio, two-handed procedural arm IK, pull-start crank, stationary combo swing, forward thrust (**Hold `R2` / `RT` / `LMB`**), wide horizontal crowd sweep (**Hold `L2 + R2` / `LT + RT` / `RMB + LMB`**), crouch support, full **PlayStation DualSense** support (analog `R2`/`L2`, adaptive triggers, and 48 kHz USB HD haptic feedback), and native in-game gore/dismemberment, blood spray, vehicle sparks, and controller rumble. *(WIP note: minor pinching on one arm is still being refined for a future update.)* |
-| **VI CBBE — Body Studio & Naked Wardrobe (Women Only)** (`mods/vi-body`, standalone repo: **[fxceless/VICBBE](https://github.com/fxceless/VICBBE)**) | **Women Only Edition (`v1.0.2` — Lucia, Mandy & Vicki; Jason support coming later).** Adds a native **`BODY STUDIO`** tab inside the game's Safehouse Wardrobe (instant live preset cycling, real-time 3D body sliders with in-place redraw, in-menu **Save New Preset / Save Preset / Delete Custom Preset** buttons, sculpted skin normals, per-character auto-load for Lucia, Mandy, and Vicki including world/VISF NPCs) AND a native **`Naked`** option right under **`WARDROBE → OUTFITS`** (strips all 42 clothes, underwear, footwear, hats & jewelry with built-in standalone pack streaming + `0x92f4b557` genital whitelisting for Lucia, Mandy & Vicki's exact nipples, areolas, and vaginas — stays naked in `BODY STUDIO` and on exit). Ships with a 7-preset female starter pack plus **`VI-Body-Preset-Installer.exe`** (also launchable from BBC Mod Manager) to drag & drop any Skyrim CBBE / 3BA / BHUNP / UNP / OBody `.xml` or `.zip` preset additively. **1-Click Texture Patcher:** Click **Apply Mandy Areola Patch** (or run `Mandy-Areola-Patcher.exe`) once — **required for BOTH VI CBBE and VISF** for Mandy's matching chest areolas. |
-| **VISF — VI Sex Framework (WIP)** (`mods/intimacy`, standalone repo: **[fxceless/VISF](https://github.com/fxceless/VISF)**) | **Work In Progress (WIP)** native paired-animation & intimacy framework supporting **BOTH playable protagonists (Jason & Lucia — including Jason ↔ Lucia mutual intimacy & Character-Swapped Mandy & Vicki)**. **NEW in v0.1.23:** **Dedicated SFM First-Person POV Pack (`sfm_pov_pack`, 7 First-Person Positions)** with scoped auto-POV camera & automatic upper-body/chest-hair hiding (activates ONLY inside first-person packs and immediately restores 3rd-person `Orbit` + upper body on exit) + **Whole-Pack Skipping Hotkeys** (`\` / `Insert` & `Delete` on KB, `LB + X` / `L1 + Square` & `LB + A` / `L1 + Cross` on controller) on top of all 14 untouched 3rd-person packs (**142 paired positions across 15 bundled `.panim` packs**). Also includes **Lucia Reversed Escort / Stripper Incall App (Fappages)** (manage Lucia's own live incall listing at Standard `$250–$450` or VIP `$400–$750`, accept 9 paying male clients via reversed WhatUp! chat, perform **Private Apartment Pole Shows** OR **Private Floor/Twerk & Strip Shows** in any safehouse without a pole for live **3D `anm_paper` flying cash tips** + full payout, give **Private Apartment Couch/Chair Lap Dances** with `+$250` VIP Happy Ending upsells, and earn real Wallet cash on Full VIP VISF sessions; legacy *Hire Male Escorts* mode stays toggleable in Mod Settings) + **PlayStation DualSense Support, Thrust-Impact Haptics & 4-Level Controller Rumble**. Also includes **Native Jack of Hearts Strip Club Job** (clock-in, solid stage unlock, real brass pole snapping, off-stage tipping patrons, and 2F VIP booth private dances + VISF happy endings), **Jason ↔ Lucia Mutual Intimacy**, **Club & Street Flirting ("Rizz")**, **Pester v2 (50 Unique Women, 0% Rejections + 50 AI Portraits)**, **Lucia Street Escort & Street Twerk** (works on **any outdoor street** — press **`T`** on KB or **`LB + D-Pad Down`** on controller on foot as Lucia/Mandy/Vicki), **Playable Lucia Support** (6 story male contacts, **Fappages & Pester Men's Editions**, skin-tone-matched male NPC genitals with 6-bone erection posing, male-to-female cunnilingus/facesitting/69 tracking, 42-slot full strip, and automatic Character-Swapped Mandy/Vicki anatomy), **Customizable KB+M & Controller Keybinds**, **Real Crib Furniture** across **15 safehouses**, **Public & Alley Walls**, **Parked Car Sex & Open Pickup Truck Beds**, **Jason's Fappages** (10 female escorts), **Mandy** (*Pipework* sink branch + Contacts & WhatUp! Bootycall), and **142 paired positions across 15 bundled `.panim` packs**. **⚠️ Compatibility Warning:** Having other mods enabled alongside VISF may potentially cause bugs or conflicts — disable other mods while using VISF if you hit any issues. **1-Click Texture Patchers:** Click **Apply Pester & Fappages UI Patch** inside BBC Mod Manager (or run `Pester-UI-Patcher.exe`) for Pester's 50 AI portraits + custom phone icons, and **Apply Mandy Areola Patch** (or `Mandy-Areola-Patcher.exe`) for Mandy's matching chest areolas. |
-
-This repository contains no game files, assets, or executable code from the game. Every module verifies the target function bytes before patching anything and cleanly skips if bytes do not match.
+- **Game:** Grand Theft Auto VI, build **1.0.2.1**
+- **Launcher:** [VODKA](https://github.com/skuza-oss/vodka) **0.8.x** (only VODKA is supported)
+- **Recommended:** a **controller** (Xbox or DualSense). Every action also has a keyboard key, but
+  the scene controls are designed for a controller.
+- **Works with** Kerosene and ViceHook (tested together; ViceHook is required for some features)
 
 ---
 
-## Launcher Support: LarpCity (LARP) & VODKA
+## Contents
 
-All BBC Mods and VISF are loaded via a **universal, version-independent DLL loader** (`xinput1_4.dll` + `bbc_mods.dll`):
-
-- **LarpCity (LARP)** (`v1.2.2+` through `v1.4+`, both **NVIDIA** and **AMD** builds): Installs into `bin\xinput1_4.dll`, `bin\bbc_mods.dll`, `bin\mods\custom_radio.dll`, `bin\mods\chainsaw.dll`, `bin\mods\vi_body.dll`, `bin\mods\car_wardrobe.dll`, `bin\mods\lucia_emotes.dll`, `mods\lucia_emotes\poses\*`, and `mods\intimacy\packs\*` without ever replacing `bin\larp.exe` — stays intact across upstream **[larpcity/larp](https://github.com/larpcity/larp/releases)** updates.
-- **VODKA** (`v0.6.3–v0.7.0+` flat layout): Installs `xinput1_4.dll` and `bbc_mods.dll` beside `vodka.exe` (with `mods\custom_radio.dll`, `mods\chainsaw.dll`, `mods\vi_body.dll`, `mods\car_wardrobe.dll`, `mods\lucia_emotes.dll`, `mods\lucia_emotes\poses\*`, and `mods\intimacy\packs\*` in the VODKA root) without touching `vodka.exe` or `vodka-launcher.exe`. Works seamlessly with **VODKA Launcher**, preserves all mods across VODKA's built-in updater, and shares raw mouse input non-invasively with VODKA's aiming thread.
-- **Supports extra drop-in DLL plugins** in `mods\*.dll` exporting `extern "C" fn bbc_mod_init(base: usize, tls_index: u32)`.
-
----
-
-## The Easy Way: BBC Mod Manager (No Building Needed)
-
-1. Open **[Releases](../../releases)** and download **`BBC-Mod-Manager.exe`** from the latest release.
-2. Run it. *(If Windows SmartScreen warns because the exe is unsigned, click **More info → Run anyway**.)*
-3. **Install** tab, Step 1: Choose **LARP** or **VODKA** — BBC Mod Manager auto-detects nearby **LARP** (`bin\larp.exe`) and **VODKA** (`vodka.exe`) folders, remembers both separately, and lets you switch between them in 1 click (or click **Browse** to pick any folder). No launcher yet? Click **Get LARP** or **Get VODKA**.
-   - On **LARP**, when a newer upstream release is out on **[larpcity/larp](https://github.com/larpcity/larp/releases)**, Step 1 shows an **Update to vX.Y.Z** button that updates LARP in place while keeping your mods, `mods.ini`, `options.ini`, `launch.ps1`, saves (`data\`), and shader cache (`cache\`) intact.
-   - On **VODKA**, BBC Mod Manager auto-selects `vodka-launcher.exe` (changing the Play button to **Open VODKA**), auto-detects your the Xbox title `gameDir` from `launcher-config.json` for both the 1-click **Pester & Fappages UI Art Patcher** and **Mandy Areola Patcher**, and lets VODKA Launcher's own updater handle VODKA updates while keeping all BBC mods intact.
-4. Step 2: Click **Install**. The manager downloads the universal mod package (`bbc-mods-universal-*.zip`), verifies its SHA-256 checksum, and installs `xinput1_4.dll`, `bbc_mods.dll`, `custom_radio.dll`, `chainsaw.dll`, `vi_body.dll`, `car_wardrobe.dll`, `lucia_emotes.dll` (+ starter solo `.panim` poses), and VISF `.panim` animation packs into the right layout for LARP or VODKA automatically.
-5. **Mods** tab: Toggle the mods you want and click **Play** (or **Open VODKA**). You can also toggle them live in-game under **Pause Menu → Mod Settings**.
-
-- **Automatic updates**: On launch, BBC Mod Manager checks `fxceless/bbc-mods` for newer mod packs (toggleable under **Settings → Updates → Auto-update mods**) and notifies you if a newer `BBC-Mod-Manager.exe` is out (1-click self-update).
-- **Undo anytime**: Click **Restore** on Step 4 to cleanly remove installed mod DLLs (`xinput1_4.dll`, `bbc_mods.dll`, `mods\custom_radio.dll`, `mods\chainsaw.dll`, `mods\vi_body.dll`, `mods\car_wardrobe.dll`, `mods\lucia_emotes.dll`). Your `mods.ini`, `custom-radios\`, `mods\lucia_emotes\poses\`, and launcher exe stay untouched.
-- **Controls**: Mouse, keyboard (`↑`/`↓`/`←`/`→`, `Enter`, `Esc`, `Q`/`E` for tabs, `P` to play), or controller (D-pad / stick, `A`/`B`, `LB`/`RB`, `Start`).
-- **Requirements**: Windows 10 or 11 (WebView2 runtime, pre-installed on Windows 11). Needs no administrator rights and modifies nothing outside your launcher folder.
+1. [Installation (VODKA mods folder)](#installation-vodka-mods-folder)
+2. [Controller recommended](#controller-recommended)
+3. [Features](#features)
+4. [Experimental features (very WIP)](#experimental-features-very-wip)
+5. [Controls at a glance](#controls-at-a-glance)
+6. [Settings and files](#settings-and-files)
+7. [Known issues](#known-issues)
+8. [Troubleshooting](#troubleshooting)
+9. [Updating and uninstalling](#updating-and-uninstalling)
+10. [Building from source](#building-from-source)
+11. [Also uses mods](#also-uses-mods)
+12. [Credits and license](#credits-and-license)
 
 ---
 
-## Custom Radio & Free Spotify Setup
+## Installation (VODKA mods folder)
 
-### Easiest Way: Use the GUI Station Editor (`Edit-Radio-Stations.cmd`)
+VISF+ is installed by copying one folder. Nothing next to `vodka.exe` and no game file is changed.
 
-You do **not** need to edit any text files to create stations or change radio options:
+### Requirements
 
-1. In **BBC Mod Manager → Mods → Custom Radio & Free Spotify**, click **Edit Radio Stations** — **or** open your LARP / VODKA folder and double-click **`custom-radios\Edit-Radio-Stations.cmd`**.
-2. Use the buttons in the window to manage your stations:
-   - **+ Add YouTube Playlist**: Paste any YouTube playlist or video link (the station name auto-fills from YouTube). If `yt-dlp` / `ffmpeg` aren't installed yet, click **Install YouTube Tools** at the bottom once.
-   - **+ Add Local Music Folder**: Pick any existing folder of `MP3 / WAV / FLAC / M4A / AAC / OGG / WMA` songs on your PC, or create a new folder inside `custom-radios\`.
-   - **+ Add Internet Radio**: Paste any direct Icecast / Shoutcast `.mp3` or `.aac` stream URL.
-   - **Free Spotify (Web Player or Desktop)**: Included out of the box — open [open.spotify.com](https://open.spotify.com) in Chrome/Edge/Brave/Firefox (or the free Spotify Desktop app), press Play on a song once so Windows sees Spotify, and select the green **Spotify** icon on the in-game Radio Wheel.
-   - **Settings tab**: Adjust default volume, Shuffle, Radio Clock, Pause in Menu, Cutscene/Phone Ducking, Headphones (Play on Foot), and the track / volume notifications on foot and in vehicles.
-3. Click **Save All Changes**. If the game is already running, apply changes live via **Pause Menu → Mod Settings → Custom Radio → Reload Stations**.
+1. **Windows 10 or 11** (64-bit).
+2. **GTA VI build 1.0.2.1** running through **VODKA 0.8.x**. Start the game once with VODKA before you
+   add mods.
+3. **Kerosene** in VODKA's `mods` folder. It brings **ViceHook**, which VISF+ uses for the
+   flashlight, the club dancers, the "Clear the club" dancers and for creating some characters.
+   VISF+ still starts without it, but these features stay off.
+4. Window mode **Borderless** or **Windowed**. The VISF+ HUD is a small overlay window; exclusive
+   fullscreen can hide it.
 
-Custom Radio remembers the last volume you chose in game across restarts. Changing the default volume in the editor or `stations.ini` overrides that choice on the next reload or launch. To reset the saved volume, close the game and delete `custom-radios\radio-volume.txt`.
+### Remove the official BBC Mods first
 
-### Manual Way (Without Using the `.CMD`)
+VISF+ already contains BBC Mods. Two copies would hook the same game functions.
 
-Everything the `.CMD` editor does is stored in plain text in **`<launcher folder>\custom-radios\stations.ini`**, which you can open and edit in Notepad at any time:
+1. Close the game.
+2. Delete (or move away) `bbc_mods.dll` and `xinput1_4.dll` **next to `vodka.exe`**, if you have them
+   from the official BBC Mods.
+3. **Do not use the BBC Mod Manager** any more. It puts the official files back and the official
+   version then runs instead of VISF+.
 
-```ini
-[settings]
-volume = 70
-play_on_foot = 0
-duck_in_cutscenes = 1
-pause_in_menu = 1
-notify_track_foot = 1
-notify_track_vehicle = 1
-notify_volume_foot = 1
-notify_volume_vehicle = 1
-shuffle = 1
-radio_clock = 1
-ytdlp_path =
-ffmpeg_path =
+### Install
 
-[station.spotify]
-name = Spotify
-type = spotify
+1. Download **`VISF-Plus-v1.0.0.zip`** from the [Releases](../../releases) page of this repository.
+2. **Close the game.** The VODKA launcher may stay open.
+3. Open your VODKA folder (the folder that contains `vodka.exe`, usually called `vodka-win64`).
+4. Extract the zip **into that folder**. The zip contains one folder called `mods`. Afterwards you
+   have:
 
-[station.my_youtube]
-name = Late Night Drive
-type = youtube
-url = https://www.youtube.com/playlist?list=YOUR_PLAYLIST_ID
-shuffle = 1
+   ```text
+   vodka-win64\
+     vodka.exe
+     mods\
+       VISF+.dll                    <- the mod
+       intimacy\                    <- its animations, voices, sounds, settings, logs
+         bbc_mods.dll               <- small helper, do not delete
+         packs\  voices\  sounds\  solo\  settings\
+         VISF-PLUS-GUIDE.txt        <- the complete guide
+       Kerosene.asi, ViceHook.dll   <- optional: from Kerosene (not part of VISF+)
+   ```
 
-[station.my_folder]
-name = My MP3s
-type = folder
-path = C:\Users\YourName\Music\ViceCity
-shuffle = 1
+   If Windows asks whether to replace files in `mods\intimacy\settings`, choose **No** for files you
+   changed yourself (for example your clothes list).
+5. Start the **VODKA launcher** and open **Mods**. **`VISF+.dll`** must be listed and switched on.
+6. Click **Play** and load a save in free roam.
+7. Open **Pause Menu > Mod Settings > VISF+** and make sure **Intimacy Framework** is on.
+8. The VISF+ HUD at the bottom left shows **VISF+ v1.0.0** in its title.
 
-[station.lofi]
-name = Vice Lo-Fi FM
-type = stream
-url = https://streams.ilovemusic.de/iloveradio17.mp3
-icon = https://example.com/lofi-logo.png
-```
+That is all. To switch VISF+ off, untick `VISF+.dll` under **Mods** in the VODKA launcher (with the
+game closed).
 
-- **Custom station icons**: Add `icon = <image URL or file path>` to any station to replace its Radio Wheel and phone icon. Supported formats are PNG, JPG, WEBP, GIF, BMP and ICO. Images are decoded by the mod itself, so this works on Windows and under Proton/Wine.
-  - **URL**: e.g. `https://example.com/logo.png`. Downloaded icons are cached in `custom-radios\cache\icons\` and still show when you're offline.
-  - **Relative path**: resolved inside `custom-radios\`, e.g. `icons\my-station.png`.
-  - **Absolute path**: either a Windows path such as `C:\Pictures\logo.png` or, under Proton, a Linux path such as `/home/me/Pictures/logo.png` or `~/Pictures/logo.png`.
-  - **Music folders**: an `icon.png` / `icon.jpg` placed inside the folder is picked up automatically.
-  - Non-square images are fitted without cropping. Changes apply with **Reload Stations**.
-
-- **Auto-detected local folders**: You can also simply create any subfolder inside `<launcher folder>\custom-radios\` (for example `custom-radios\My Custom Station\`) and drop `.mp3`, `.wav`, `.flac`, `.m4a`, `.aac`, or `.ogg` files into it — every folder with audio files automatically becomes its own Radio Station even without adding it to `stations.ini`.
-- **Audio decoding (Windows & Proton/Wine)**: Local MP3 / FLAC / WAV / M4A / AAC / ALAC / OGG Vorbis files and MP3 / AAC / OGG web streams are decoded by a built-in decoder, with no Windows codecs or `ffmpeg` needed. This works the same under Proton/Wine, where Windows Media Foundation decoding usually fails. Opus and WMA files, plus YouTube stations, still need `ffmpeg.exe` (put it in `custom-radios\tools\` or set `ffmpeg_path`).
-- **Resume Local Stations** in Mod Settings → Custom Radio is off by default. Enable it to resume each folder on the next tune, even after restarting. It takes precedence over Radio Clock for folders. A background writer saves on track start, playback pause, menu entry and station changes, with a backup every 30 seconds of playback. An abrupt exit can lose progress since the last completed write. Delete `custom-radios/radio-resume-*.txt` with the game closed to reset bookmarks.
-
-### In-Game Radio Controls
-
-**Audio Output** in Mod Settings → Custom Radio routes local tracks and streams to the system default or a specific Windows playback device. The choice is saved in `custom-radios/radio-output.txt`. If a selected device disconnects, reconnect it or choose another output. Spotify and game audio keep their own routing.
-
-- **Smartphone Radio App** (open **Radio** on Jason's phone):
-  - **A** — Play / Pause (on foot: puts Headphones on / off)
-  - **D-Pad Left / Right** — Previous / Next Track
-  - **D-Pad Up / Down** — Previous / Next Custom Station
-  - **R3** (Click Right Stick) — Cycle Volume (`20% / 40% / 70% / 100%`)
-  - **B** — Back to Phone Home Screen
-- **Controller** (while holding **D-Pad Left** with the Radio Wheel open):
-  - **LT / RT** — Previous / Next Track
-  - **R3** (Click Right Stick) — Cycle Volume (`20% / 40% / 70% / 100%`)
-  - **X** — Play / Pause
-- **Controller chords** (work anytime a custom station is tuned, no need to open the Radio Wheel — hold **RB**):
-  - **RB + D-Pad Right** — Next Track
-  - **RB + D-Pad Left** — Previous Track
-  - **RB + D-Pad Down** — Play / Pause
-  - **RB + R3** (Click Right Stick) — Cycle Volume (`20% / 40% / 70% / 100%`)
-  - **RB** on its own still cycles stations normally.
-- **Keyboard** (works anytime):
-  - **PgUp / PgDn** (or Media Next / Prev) — Next / Previous Track
-  - **Home / End** — Volume Up / Down
-  - **F6** (or Media Play/Pause) — Play / Pause
-  - **[ / ]** — Cycle Custom Stations
-- **Pause Menu → Mod Settings → Custom Radio**: Switch stations, adjust volume, toggle Headphones (Play on Foot), or click **Reload Stations** without restarting the game.
-- **Local Playback Mode** lets you choose Sequential, Shuffle or Repeat one for folder stations. The current song keeps playing when you switch modes. Use existing settings follows the original shuffle options. The override is saved in `custom-radios/radio-playback.txt`.
-- **Spotify Album Art**: while the **Spotify** station is tuned, its Radio Wheel slot displays the playing track's album cover in a rounded frame with a miniature green Spotify badge in the corner; when any other station is tuned (or no cover is available), it shows the full green Spotify logo.
+> [!NOTE]
+> Other mods that VISF+ works with or that you may know from BBC Mods are listed under
+> [Also uses mods](#also-uses-mods). None of them is part of this release.
 
 ---
 
-## Undress, Character Swap & Mandy/Vicki Wardrobe
+## Controller recommended
 
-### Loadout Wheel — `CLOTHES` Tab
-1. Open the loadout wheel with **LB** (keyboard: **Tab**) — works in both **Hold** and **Hold & Release** (`Settings → Gameplay → Accessibility → Loadout`) modes.
-2. Press **RB** (keyboard: **Q**) to cycle **WEAPONS → ITEMS → CLOTHES → WEAPONS**.
-3. Highlight **Top**, **Bra / Pasties**, **Bottoms**, **Underwear**, **Shoes**, or **Accessories** and press **A / Cross / Enter** (or **D-pad Down / Down Arrow**) to take that piece off or put it back on live while the wheel stays open — or hover a slot and close the wheel directly.
-4. Works on **Lucia**, **Jason**, **Mandy**, and **Vicki**, keeping each character's own body shape, skin tone, and nipples/areolas intact.
+VISF+ is built around a controller:
 
-### Character Swap (`Lucia plays as`)
-- Open **Pause Menu (ESC) → Mod Settings → Undress → Lucia plays as** and select **Lucia (herself)**, **Mandy**, or **Vicki**.
-- Your choice is saved to `<launcher folder>\character-swap.ini` beside `mods.ini`.
+- Scene controls use **LB** (actions) and **RB** (move the scene) together with the face buttons,
+  sticks and D-pad, so you can change position, speed, camera, voice, partner and outfit without
+  leaving the scene.
+- The controller works even when another window has the focus.
+- DualSense: rumble, HD haptics and adaptive triggers follow the scene (adjustable).
 
-### Safehouse Wardrobe — `Mandy and Vicki` Tab
-- Open the safehouse wardrobe as **Lucia**, **Mandy**, or **Vicki** and tab to **Mandy and Vicki** (`RB` / `LB`).
-- Browse **33 curated outfits & individual mix-and-match pieces** (Mandy's bikinis, Vicki's bikinis, fishnets, stockings, corset, X-pasties, and full outfits) with live 3D preview on hover and **Select (`A`)** to equip.
-- Mix and match freely with every native wardrobe tab (**Tops**, **Bottoms**, **Footwear**, **Accessories**) — your equipped pieces persist when switching tabs and exiting/re-opening the wardrobe.
-- Can be toggled on or off anytime via **BBC Mod Manager** or **Pause Menu → Mod Settings → Undress → Mandy & Vicki Wardrobe Tab**.
-
-### Mandy Skin & Areola Texture Patch (Required for BOTH VI CBBE & VISF)
-- stock game ships Mandy's chest diffuse texture (`#988` in `data\ttdb\peds\ttdb_peds_1_3.ttpf`) without painted areolas. (Lucia and Vicki's nipples, areolas, and skin-tone-matched vaginas work automatically with zero texture patches.)
-- **Required once for BOTH VI CBBE (standalone or via BBC Mod Manager) and VISF:** Open **BBC Mod Manager → Mods → VI CBBE**, **VISF**, or **Undress, Character Swap & Wardrobe** → **Mandy Skin & Areola Texture Patch** and click **Apply Mandy Areola Patch** (automatically backs up `ttdb_peds_1_3.ttpf.bbc-orig`, patches only Mandy's chest diffuse procedurally in ~1s with zero game assets redistributed, and offers 1-click **Restore Original Texture**). Apply it once and all mods share it automatically.
-- **Standalone**: Download **`Mandy-Areola-Patcher.exe`** from **[Releases](../../releases)** and double-click it (or run `--status` / `--patch` / `--restore <the Xbox title folder>`).
-
-### VISF — Lucia Street Twerk & Street Escort Controls (Any Outdoor Street)
-- **Start Twerking / Attracting Clients:** Works on **any outdoor street across Leonida** (not restricted to one street). Stand **on foot outdoors** as **Lucia** (or Character-Swapped **Mandy** / **Vicki**) with **no active companion** and nearby traffic or a parked car (`~10–48 m`), then press:
-  - **Keyboard:** **`T`** *(release `Shift` / `Ctrl` / `Alt` first)*
-  - **Controller:** **`LB + D-Pad Down`** *(note: **VI OBody** also defaults to `LB + D-Pad Down` — rebind OBody under **Mod Settings → OBody** if running both)*
-- **Not the Emotes Wheel:** The **Lucia Emotes** radial tab (`WEAPONS | ITEMS | EMOTES | CLOTHES`) plays solo animations only — always press **`T`** / **`LB + D-Pad Down`** to start street solicitation.
-- **In-Encounter Prompts:** **`[Y / E]`** Next Twerk Style / Negotiate (`$200` Keep Outfit or `$350` Nude) / Get In Passenger Seat / Start Outdoor Spot (Car Hood, Trunk, Wall, Street); **`[X / G]`** Strip Top → Naked → Restore / Wave Client Off / Tell Client to Park Here / Front Seat; **`[B]`** Stop Twerking / Backseat or Truck Bed. Make sure **Pole Dance & Street Twerk (Lucia)** and **Street Escort Solicitation** are enabled in **Pause Menu → Mod Settings → Intimacy**.
-
-### VISF — Pester & Fappages UI Art Patch & Honest Limitations
-- **Pester & Fappages UI Art Patch (1-click, required once for custom photos/icons):** stock game `data\ttdb\ui\ttdb_ui.ttpf` does not ship Pester's 50 custom AI profile portraits or the custom circular Pester (flame) and Fappages (`"FP"`) phone icons. Open **BBC Mod Manager → Mods → VISF → Apply Pester & Fappages UI Patch** — or run standalone **`Pester-UI-Patcher.exe`** from **[Releases](../../releases)** (takes ~0.5s, backs up `ttdb_ui.ttpf.bbc-orig`, patches only 52 unused slots with zero copyrighted Rockstar files redistributed, upgrades cleanly from stock or v1 22-slot installs, 1-click Restore anytime). Without it, both apps still run without crashing but display stock placeholder icons/card-backs.
-- **Honest VISF Limitations (WIP):**
-  - Pester, Fappages, and Mandy Bootycall appear on Jason's smartphone during free-roam only (hidden during active missions and while playing as Lucia).
-  - Pester match history and swipe deck position reset on game restart / save reload by design (zero savegame mutation).
-  - Pester women spawn their real in-game 3D gym/beach ped models & outfits with skin-tone-matched nipples, areolas, and genitals, while in-scene audio uses VISF's shared native VOFX voice pool and WhatUp! meetups use text-only replies.
-  - Only one companion (Pester, Fappages, or Mandy) is active at a time; running VISF alongside other mods may still cause occasional conflicts.
+Keyboard and mouse work too: every action has a key, and the HUD always shows the current
+buttons. All bindings can be changed in the menu or in `intimacy-keys.ini`.
 
 ---
 
-## Building from Source
+## Features
 
-Requires Rust stable (MSVC toolchain) on Windows:
+### 1. More animations: about 180 positions
 
-```powershell
-# 1. Universal xinput1_4.dll proxy & mod loader -> loader/target/release/xinput1_4.dll
-cargo build --release --manifest-path loader/Cargo.toml
+- **142 positions in 15 packs** ship with this release: the official VISF packs for bed, couch,
+  chair, table, wall, car front and car back seat, plus a first-person POV pack.
+- **37 more positions** ("Skyrim V1", 22 and "Skyrim V2", 15) can be converted locally from the
+  Skyrim SexLab packs of Billyy, Leito and Nibbles with the included converter
+  [`tools/skyrim-port`](tools/skyrim-port). That makes **179 positions**. They are not included here
+  because the animators' permission is needed to redistribute them.
+- **All Animations** switch: every scene can go through the positions of all packs.
+- Switch packs inside a scene (**LB + X** / **RB + View**), change position, speed in two step sizes,
+  and move, lift and rotate the whole scene or each character with **RB + sticks**.
 
-# 2. Standalone mod payload DLL -> payload/target/release/bbc_mods.dll
-cargo build --release --manifest-path payload/Cargo.toml
+### 2. Better camera control
 
-# 3. Custom Radio & Free Spotify plugin -> mods/custom-radio/target/release/custom_radio.dll
-cargo build --release --manifest-path mods/custom-radio/Cargo.toml
+- Three scene cameras on **LB + RB**: **Free Orbit**, **Jason POV** (look around with the right
+  stick, zoom with the triggers) and **Cinematic Close-Up**.
+- Free Orbit: turn around the scene with the right stick, **pan** the view with **LB + right stick**.
+- The first-person POV pack switches to its own camera by itself and back afterwards.
 
-# 4. Chainsaw Weapon (WIP) plugin -> mods/chainsaw/target/release/chainsaw.dll
-cargo build --release --manifest-path mods/chainsaw/Cargo.toml
+### 3. Adjustable field of view
 
-# 5. Car Trunk Wardrobe plugin -> mods/car-wardrobe/target/release/car_wardrobe.dll
-cargo build --release --manifest-path mods/car-wardrobe/Cargo.toml
+- **LB + left stick up / down** widens or narrows the Free Orbit field of view between **20° and
+  100°** (default 52°). Panning back resets it.
 
-# 5. Standalone Mandy Skin/Areola Texture Patcher -> tools/mandy-areola-patcher/target/release/Mandy-Areola-Patcher.exe
-cargo build --release --manifest-path tools/mandy-areola-patcher/Cargo.toml
+### 4. Flashlight
 
-# 6. Standalone Pester & Fappages UI Art Patcher -> tools/pester-ui-patcher/target/release/Pester-UI-Patcher.exe
-cargo build --release --manifest-path tools/pester-ui-patcher/Cargo.toml
+- **Key 8** cycles a light from the camera: **Off > 30 % > 60 % > 100 %**. No lamp is visible, only
+  the light falls on what you look at, from every camera.
+- **Key 9** changes its colour: Neutral (5000 K), Warm (3500 K), Very warm (2700 K), Cool (6500 K).
+- **Flashlight Power** in the menu (Low, Normal, High). Needs ViceHook.
 
-# 7. BBC Mod Manager -> manager/target/release/bbc-mod-manager.exe
-cargo build --release --manifest-path manager/Cargo.toml
-```
+### 5. Better Fappages with a better stripper pool
 
-To package a release zip and update `manager/catalog.json`:
+- Fappages (the escort app on Jason's phone) shows a hand-picked roster of **16 women**, including
+  **Vicki**, **Lexi Campbell** and the story character **Viper**, each with her own look, club,
+  pickup spot and price.
+- Three ways to meet in the chat: she comes to you (**+$150 ride**), you pick her up, or she brings
+  **one or two dancers** along (the whole booking then costs **$350**).
+- **Key 1** calls more dancers from the remaining roster, also in free roam while your date follows
+  you. Send a single dancer home with the held Send Home combination (**LB + X**, 0.7 s).
+- Free-roam helpers: **teleport** to a date who waits at her pickup spot (**LB + D-pad Down**) or have
+  her **brought to you** for $150 (**LB + D-pad Right**). The phone puts itself away after a booking.
 
-```powershell
-python tools/make-release.py `
-  --universal `
-  --loader loader/target/release/xinput1_4.dll `
-  --payload payload/target/release/bbc_mods.dll `
-  --plugin mods/custom-radio/target/release/custom_radio.dll `
-  --plugin mods/chainsaw/target/release/chainsaw.dll `
-  --plugin mods/car-wardrobe/target/release/car_wardrobe.dll `
-  --radio-tools mods/custom-radio/tools `
-  --intimacy-packs ../visf/packs `
-  --patch-notes PATCH-NOTES.md `
-  --manager manager/target/release/bbc-mod-manager.exe `
-  --manager-version 0.3.19 `
-  --version 0.7.19 `
-  --out dist
-```
+### 6. Meet Lucia for free as Jason
 
-Automated builds and GitHub Releases are configured in [`.github/workflows/release.yml`](.github/workflows/release.yml) and [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+- **Lucia** is the last entry on Fappages and costs nothing. She comes with the hair, tattoos,
+  piercings, make-up and clothes she has in **your own story**, copied from your save.
 
----
+### 7. Cycle the women in a scene
 
-## The Settings File (`mods.ini`)
+- **LB + D-pad Right**: only your partner turns into another woman of the roster (or Lucia),
+  randomly, like a shuffled deck, without leaving the scene.
+- **LB + D-pad Left**: only the dancers around the scene change.
+- **Keys 3 / 4**: your partner becomes **Lucia** (story look) or **Vicki** directly.
 
-Mod Settings saves its choices to `mods.ini` in your launcher root folder (the folder above `bin\larp.exe` on LARP, or directly beside `vodka.exe` on VODKA; override with `BBC_MODS_INI`). You can edit it while the game is closed:
+### 8. Cycle clothes and tattoos
 
-```ini
-; Mod Settings (pause menu > Mod Settings). 1 = on, 0 = off. Written by the game.
+- **RB + Y / A / X / B** (keyboard **5 / 6 / Y / Z**) change her **top, bottom, shoes and tattoos**,
+  one category each, in random order without repeats. **Two quick presses** go back.
+- **RB + LT** (keyboard **Delete**, press twice) removes a piece you do not like from the list for
+  good.
+- What you choose is **saved per woman** and worn again the next time she appears.
+- **Keep Lucia's Clothes and Tattoos**: the Lucia you play keeps a chosen outfit, also while walking
+  around and after loading. Keyboard 5 / 6 / Y / Z work in free roam as Lucia too.
+- **Key 7** puts her clothes back on during a scene and takes them off again.
 
-; Custom Radio & Free Spotify
-custom_radio.on = 1
+### 9. Wear NPC clothes (not buyable in the game)
 
-; Undress, Character Swap & Wardrobe
-undress.on = 1
-wardrobe.mv_tab = 1
+- The clothes list `mods\intimacy\settings\intimacy-clothes.txt` comes with **about 480 entries**,
+  including pieces that **only NPCs wear** and cannot be bought in any shop: latex and leather,
+  lingerie, club and stripper outfits.
+- `intimacy-clothes-catalog.txt` lists **over 5,000** women's pieces and tattoos with their IDs, and
+  `intimacy-clothes-seen.txt` records what the women of your scenes wore. Copy a line into your
+  list to add it. Format and examples are explained in the file itself.
 
-; Car Trunk Wardrobe
-car_wardrobe.enabled = 1
+### 10. 420 mode (smoke and effects)
 
-; Classic Mode
-classic_mode.free_combat = 1
-classic_mode.free_karma = 1
+- **Key B** gives Jason a joint in his scenes. He takes a drag every 5 to 10 s and breathes out
+  drawn smoke, until you press B again (it continues in the next scenes).
+- Optional: the game's own intoxication (swaying camera), muffled sound, colour haze, a breathing
+  dark frame and light rings, in four colour schemes. Everything wears off within 30 to 60 s.
+- Every part can be set or switched off in the menu (420: Smoke, High, Screen Effects, Colours,
+  Wear-off Time, Muffled Sound).
+- **Note:** the screen effects use moving colours and pulsing light. Switch them off if you are
+  sensitive to light.
 
-; First Person
-first_person.enabled = 1
+### 11. Works with Kerosene
 
-; Chainsaw Weapon (WIP)
-chainsaw.on = 1
-chainsaw.auto_grant = 1
-chainsaw.vfx = 1
-chainsaw.rumble = 1
-chainsaw.ds_triggers = 1
-```
+- The **VISF+ HUD** is styled after **Kerosene's menu overlay** (dark translucent panel, title bar
+  with an accent line, label/value rows, toggle pills and key badges).
+- Tested together with **Kerosene** and **ViceHook** under VODKA. The default buttons avoid
+  Kerosene's (F2, F3, F4, F11, F12, RB + D-pad Left) and the VODKA-Safe keyboard preset avoids F7
+  and F10.
+- VISF+ checks every game function it changes against the bytes it expects and leaves a part out
+  rather than crash when another mod or a different game build is found.
 
-### Environment Variables
+### More features
 
-| Variable | Effect |
-| --- | --- |
-| `BBC_PAUSE_ENTRIES=0` | Leaves the pause menu untouched (no new entries). |
-| `BBC_MODS_INI=<path>` | Custom path for `mods.ini`. |
-
----
-
-## Writing a Mod
-
-Any mod that registers switches or choices gets its own tab in **Mod Settings**:
-
-```rust
-use std::sync::atomic::{AtomicBool, Ordering};
-use bbc_mods::switches::{register, Switch};
-
-static ON: AtomicBool = AtomicBool::new(false);
-
-pub fn install(base: usize) {
-    // ... verify bytes and place hooks ...
-    register(Switch {
-        group: "My Mod",                 // tab name in Mod Settings
-        key: "my_mod.on",                // unique mods.ini key
-        label: "Enabled",
-        help: "What this switch does, in one line.",
-        get: || ON.load(Ordering::Acquire),
-        set: |on| ON.store(on, Ordering::Release),
-    });
-}
-```
-
-`register` immediately applies the saved `mods.ini` value so the mod starts in the exact state the player left it.
-
-To distribute a standalone plugin DLL that works with the universal loader, compile a `cdylib` exporting:
-
-```rust
-#[unsafe(no_mangle)]
-pub extern "C" fn bbc_mod_init(base: usize, tls_index: u32) {
-    // Runs on the title's main thread right before the title's entry point executes.
-}
-```
-
-and drop the `.dll` into `<launcher folder>\bin\mods\` (LARP) or `<launcher folder>\mods\` (VODKA).
+- **VISF+ HUD**: a small panel at the bottom left with voice, position, speed, orgasm state, partner
+  and all messages. It hides itself in scenes after a few seconds (adjustable) and can sit above the
+  minimap.
+- **Voice packs**: moans, phrases, orgasms, a greeting and chatter as plain WAV files, one folder per
+  voice. Two English voices ship: **Jessica (EN)** and **Roxy (EN)**. Add your own folders; the
+  `voices` folder contains ready prompts for making new ones.
+- **Dirty talk** in five levels, **companion chatter** on foot and in the car, and quieter sound with
+  distance.
+- **Orgasm on a button** (**LB + R3**, after 15 s in a position), a **long orgasm** (hold
+  **LB + L3**), and an optional **automatic orgasm** every 1 to 8 minutes.
+- **Scene sound loops** (oral and clapping) in the tempo of the position, with their own volume and
+  tempo keys.
+- **Quick start** (**LB + D-pad Up**): start a scene with the nearest person within 25 m, anytime.
+- **Pole dancing** for your date and for dancers at a free stripper pole; **club dancers** who walk
+  over during scenes at the strip clubs.
+- **Extra dancers next to a scene**: the women who came along take a place around the scene.
+- Many fixes against crashes and freezes compared with the base version, and a sound output
+  without crackle.
+- Everything in **one DLL in VODKA's `mods` folder**, settings in `mods\intimacy\settings`, logs in
+  `mods\intimacy\logs`.
+- A complete English guide is installed with the mod: `mods\intimacy\VISF-PLUS-GUIDE.txt`.
 
 ---
 
-## How It Works (Short Version)
+## Experimental features (very WIP)
 
-- **`loader/` (`xinput1_4.dll`)**: Forwards all XInput calls to `<System32>\xinput1_4.dll` and swaps only the host runner's (`larp.exe` or `vodka.exe`, skipping GUI wrappers like `vodka-launcher.exe`) IAT slot for `LoadLibraryExW` to detect the mapped title image, capture its static TLS index before redirection, and arm a one-shot entry trampoline that loads `bbc_mods.dll` (and `mods\*.dll`) right before the title executes its first instruction.
-- **`src/pause_entries.rs` & `src/native_screen.rs`**: Clones the stock Settings pause entry with the title's own widget clone routine (safely clearing shared lists to prevent double-frees), detects focus when launched, and populates native tabs, toggles, and choice sliders directly from registered mods.
+These work, but are rough and not tested much. Expect odd moments.
 
-## License
+### Vicki: "Clear the club for us" ($5,000)
 
-GPL-3.0-or-later. See [LICENSE](LICENSE).
+A fourth reply in Vicki's Fappages chat. You are taken to her club, people on foot around the club
+are removed while the booking runs, and every 2 to 6 minutes another dancer arrives (five at most)
+to dance or to join next to your scenes.
+
+### "Bring Lucia's Twin"
+
+A reply in Lucia's Fappages chat. Lucia arrives with a twin sister who has her face and body but a
+randomly chosen hairstyle, hair colour, tattoos and outfit of her own.
+
+### Also experimental
+
+- **Inviting a partner for an extra dancer** (**X** near her): she and an invited man from Lucia's
+  Fappages list get a scene of their own that you can edit (**RB + R3**) and stop again.
+- Lucia's own jobs from upstream VISF (stripper pole, street, strip club shifts).
+
+---
+
+## Controls at a glance
+
+Defaults; everything can be changed. "LB +" means hold LB.
+
+| Where | Action | Controller | Keyboard |
+|---|---|---|---|
+| Free roam | Start a scene with the nearest person | LB + D-pad Up | F8 |
+| Free roam | Teleport to your waiting date | LB + D-pad Down | Alt + T |
+| Free roam | Have her brought to you ($150) | LB + D-pad Right | Alt + C |
+| Free roam | Call another dancer | - | 1 |
+| Free roam, near a dancer | Invite / start / stop (WIP) | X | - |
+| Scene | End the scene | LB + B | Backspace |
+| Scene | Next / previous position | LB + D-pad Right / Left* | ] / [ |
+| Scene | Next / previous pack | LB + X / RB + View | 0 / M |
+| Scene | Faster / slower | LB + D-pad Up / Down | + / - (U / T fine) |
+| Scene | Next camera | LB + RB | F6 |
+| Scene | Move the scene / a character | hold RB + sticks | Numpad |
+| Scene | Next woman / only the dancers change | LB + D-pad Right / Left | Alt + G / 2 |
+| Scene | Partner becomes Lucia / Vicki | - | 3 / 4 |
+| Scene | Next voice / dirty talk on-off | LB + A / LB + View | Alt + V / Alt + P |
+| Scene | Orgasm / long orgasm | LB + R3 / hold LB + L3 | Alt + O / Alt + L |
+| Scene | Top / bottom / shoes / tattoos | RB + Y / A / X / B | 5 / 6 / Y / Z |
+| Scene | Delete the piece (press twice) | RB + LT | Delete |
+| Scene | Flashlight / its colour | - | 8 / 9 |
+| Scene | 420 on / off | - | B |
+| Free Orbit | Pan / field of view | LB + right stick / LB + left stick | - |
+
+\* The woman change uses LB + D-pad Left/Right by default and wins. Controller players should give
+the position change its own buttons, for example **RB + RT / LB + LT**.
+
+The full list is in [`mods/intimacy/VISF-PLUS-GUIDE.txt`](mods/intimacy/VISF-PLUS-GUIDE.txt).
+
+---
+
+## Settings and files
+
+- **In the game:** Pause Menu > Mod Settings > **VISF+** (switches, volumes, 420, HUD, keys).
+- **Files:** `vodka-win64\mods\intimacy\settings\`
+
+| File | What it is |
+|---|---|
+| `mods.ini` | the on/off switches of the menu |
+| `intimacy-keys.ini` | keys and controller buttons (`preset = custom` for your own) |
+| `intimacy-voices.ini` | voice, volumes, frequencies, 420, flashlight, HUD timing |
+| `intimacy-clothes.txt` | your list for the clothes buttons |
+| `intimacy-clothes-catalog.txt` | all women's pieces and tattoos with IDs |
+| `intimacy-clothes-saved.txt` | written by the mod: each woman's saved outfit |
+
+- **Logs:** `vodka-win64\mods\intimacy\logs\bbc-mods.log` (lines from VISF+ start with `intimacy`). The
+  log starts fresh with every game start: copy it before you restart after a problem.
+
+---
+
+## Known issues
+
+- **Rare freezes when characters are created** (a booking arrives, a dancer or guest is called). The
+  game then stops responding and VODKA closes it after 30 seconds. Characters are now created one
+  after another and through ViceHook, which made this much rarer, but it is not proven gone. Save
+  before you book or call a lot of people at once.
+- **Crashes inside the NVIDIA driver** (`nvwgf2umx.dll`, code `0xC0000409`) were seen together with
+  3x/4x frame generation through MFG Unlocker and ReShade add-ons. Test with 2x frame generation and
+  without ReShade first.
+- **Hands and feet** do not always touch exactly; bodies differ. Fix heights with RB + sticks.
+- **Not every clothing piece fits every body**; animations pass through clothes that stay on.
+- **Without the converted solo loops** (see Feature 1), dancers next to a scene stand idle.
+- **Save games:** money spent or earned is real game money, and the clothes Lucia wears are saved by
+  the game. Keep backups of your saves.
+- **Single player only.** Never take a modded game online.
+
+---
+
+## Troubleshooting
+
+| Problem | What to check |
+|---|---|
+| No VISF+ in the menu | `mods\VISF+.dll` exists (not `.disabled`), it is on under **Mods** in VODKA, and no official `bbc_mods.dll` / `xinput1_4.dll` lies next to `vodka.exe` |
+| BBC plugins (Chainsaw, Custom Radio ...) missing | `VISF+.dll` is on and `mods\intimacy\bbc_mods.dll` exists (see [Also uses mods](#also-uses-mods)) |
+| No HUD | Borderless or windowed mode; "VISF+ HUD" on in the menu |
+| A button does nothing | Most work only in a scene; check the HUD for the current binding |
+| No voice | Voice Volume, Windows default audio device, WAV files in the voice folder |
+| Crackling sound | Try without mods and with another audio device first; a USB receiver on the same hub as a wireless headset can cause it |
+| Characters float or sink | Hold RB and use the sticks, or change the offsets in the pack's `pack.json` |
+| The game froze and closed after 30 s | See Known issues; keep `bbc-mods.log` and VODKA's `crashes.log` |
+
+More in the guide, chapter 17.
+
+---
+
+## Updating and uninstalling
+
+- **Update:** close the game and extract the new zip over the old files. Your changed settings and
+  your clothes list stay if you do not let Windows replace them.
+- **Uninstall:** close the game and delete `mods\VISF+.dll` and the folder `mods\intimacy`. Save your
+  own voice folders and lists first if you want to keep them.
+- Before removing the mod for good, switch off **Keep Lucia's Clothes and Tattoos** in the game and
+  save, so that Lucia wears her own clothes again.
+
+---
+
+## Building from source
+
+Only needed if you want to change the mod. Users take the release zip.
+
+1. Install Git, [Rust](https://rustup.rs) (stable, MSVC) and the Microsoft C++ Build Tools, or run
+   `VISF-Plus-Setup.bat` once, which installs them.
+2. `Build.bat` builds `dist\VISF+.dll`, `dist\bridge\bbc_mods.dll` and a release zip.
+3. `Install.bat` builds and installs into your VODKA `mods` folder (it never overwrites files you
+   changed).
+4. Tests: `cargo test --lib --manifest-path mods/intimacy/Cargo.toml`
+
+The source of the mod is in `mods/intimacy`, the start-up code in `payload` and `bridge`. Converting
+the Skyrim packs: see `tools/skyrim-port` and chapter 13 of the guide.
+
+---
+
+## Also uses mods
+
+VISF+ is made to run next to these mods. None of them is included here; get them from their
+authors.
+
+**Recommended**
+
+- **[Kerosene](https://github.com/ACDevkit/Kerosene)** by ACDevkit and contributors: the mod menu for
+  VODKA. It brings **ViceHook**, which VISF+ needs for the flashlight, the club dancers and for
+  creating some characters. VISF+ also uses Kerosene's wardrobe catalogue for its clothes lists,
+  and its HUD is styled after Kerosene's menu overlay.
+
+**Optional: plugins from the official [BBC Mods](https://github.com/fxceless/bbc-mods/releases) release**
+
+These are separate DLLs in VODKA's `mods` folder. They look for a module called `bbc_mods.dll`;
+`VISF+.dll` answers to that name through its small helper `mods\intimacy\bbc_mods.dll` and starts
+them, so they are off whenever VISF+ is off.
+
+- **Chainsaw** (`chainsaw.dll`)
+- **Car Trunk Wardrobe** (`car_wardrobe.dll`)
+- **Custom Radio** (`custom_radio.dll`)
+- **Lucia Emotes** (`lucia_emotes.dll`)
+- **Salon Plus** (`salon_plus.dll`)
+- **VI CBBE Body Studio** (`vi_body.dll`)
+
+Copy only these plugin DLLs (and their folders) from the official release. Never copy its
+`bbc_mods.dll` or `xinput1_4.dll`, and do not use the BBC Mod Manager: two copies of the mod would
+hook the same game functions.
+
+**Not available together with VISF+**
+
+**Works well alongside**
+
+- **[Open All Interiors](https://github.com/AvixWinner/open-all-interiors)** by AvixWinner: opens
+  locked doors and interiors.
+
+## Credits and license
+
+- **BBC Mods and VISF** by **fxceless** and contributors, GPL-3.0. VISF+ is an unofficial fork; please
+  do not report its problems to them.
+- **Kerosene** by ACDevkit and contributors, MIT: the clothing catalogue data, and the look of its
+  menu overlay, which the VISF+ HUD follows.
+- **ViceHook** (script interface), MIT.
+- **Animations:** the official VISF packs. The optional Skyrim packs are converted from animations
+  by **Billyy**, **Leito** and **Nibbles** and are not included.
+- **Voices:** all voice clips are computer generated with ElevenLabs. "Jessica" is an ElevenLabs
+  stock voice and "Roxy" a voice designed from a text description; **neither is a real person's
+  voice**. Scene sounds are generated as well.
+- The VISF+ additions were written with the help of AI coding assistants.
+
+**License:** the code is licensed under the **GNU General Public License v3.0** (see
+[LICENSE](LICENSE)). If you share a modified DLL, share its source code under the same license.
+
+This project is not affiliated with or endorsed by Rockstar Games or Take-Two Interactive. It
+contains no game files.
+
+The original BBC Mods README is kept in [`docs/BBC-MODS-UPSTREAM-README.md`](docs/BBC-MODS-UPSTREAM-README.md),
+its patch notes in [`docs/BBC-MODS-UPSTREAM-PATCH-NOTES.md`](docs/BBC-MODS-UPSTREAM-PATCH-NOTES.md).

@@ -103,6 +103,75 @@ type Pieces = Vec<(u32, u32)>;
 /// The pieces of the looks read this session, by look id and filed hash. Emptied when a
 /// session starts.
 static PIECES_SEEN: Mutex<Vec<((u32, u32), Option<Pieces>)>> = Mutex::new(Vec::new());
+/// VISF+: Lucia's own outfit as the game composed it for her in this session: the read look of
+/// kind 3 (an outfit the game put together, not one of a model's ordinary looks) that holds her
+/// own body and has the most pieces (a later one of the same size takes its place). The game
+/// dresses a ped of hers when a session starts, also while Jason is played, and whenever she
+/// changes clothes. Emptied when a session starts.
+static LUCIA_STORY: Mutex<Option<Pieces>> = Mutex::new(None);
+
+/// Peds of a lead's model that belong to VISF+ (`swap::leave_ped_alone`): `(ped, entity handle)`.
+/// The handle tells a ped from a later one at the same address.
+static LEFT_ALONE: Mutex<Vec<(usize, u32)>> = Mutex::new(Vec::new());
+/// So many are remembered; the oldest go first.
+const LEFT_ALONE_MAX: usize = 32;
+
+/// Pure: `list` with `(ped, handle)` remembered: once, the newest last, at most `LEFT_ALONE_MAX`.
+fn left_alone_with(mut list: Vec<(usize, u32)>, ped: usize, handle: u32) -> Vec<(usize, u32)> {
+    if ped == 0 || handle == 0 {
+        return list;
+    }
+    // A new ped at an address replaces the one that was there before.
+    list.retain(|&(p, _)| p != ped);
+    list.push((ped, handle));
+    if list.len() > LEFT_ALONE_MAX {
+        let extra = list.len() - LEFT_ALONE_MAX;
+        list.drain(..extra);
+    }
+    list
+}
+
+/// Pure: is the ped at `ped` whose handle is `handle` one of `list`?
+fn left_alone_in(list: &[(usize, u32)], ped: usize, handle: Option<u32>) -> bool {
+    ped != 0 && handle.is_some_and(|h| h != 0 && list.iter().any(|&(p, lh)| p == ped && lh == h))
+}
+
+/// See `swap::leave_ped_alone`.
+pub fn leave_ped_alone(ped: usize, handle: u32) {
+    if let Ok(mut list) = LEFT_ALONE.lock() {
+        let was = list.len();
+        *list = left_alone_with(std::mem::take(&mut *list), ped, handle);
+        if list.len() != was {
+            say(format_args!("ped {ped:#x} (handle {handle:#x}) belongs to VISF+: its outfits are left as they are"));
+        }
+    }
+}
+
+/// Is the ped at `ped` one VISF+ owns (same address and same entity handle)?
+fn is_left_alone(ped: usize) -> bool {
+    LEFT_ALONE.lock().is_ok_and(|list| !list.is_empty() && left_alone_in(&list, ped, mem::u32(ped + 0x9c)))
+}
+
+/// See `swap::pieces_of_look`.
+pub fn pieces_of_look(look: &[u8; 12]) -> Option<Pieces> {
+    if BASE.load(Relaxed) == 0 {
+        return None;
+    }
+    let mut asked = [0u8; 16];
+    asked[..12].copy_from_slice(look);
+    look_pieces(asked.as_ptr() as u64)
+}
+
+/// See `swap::lucias_story_pieces`.
+pub fn lucias_story_pieces() -> Option<Pieces> {
+    LUCIA_STORY.lock().ok().and_then(|p| p.clone())
+}
+
+/// Whether a read look replaces the kept story outfit: of kind 3, with Lucia's own body, and
+/// not smaller than the one kept (underwear and take-offs are smaller than her clothes).
+fn takes_story_place(kind: u32, pieces: &[(u32, u32)], kept: Option<usize>) -> bool {
+    kind & 0xff == 3 && lucias_body(pieces) && kept.is_none_or(|n| pieces.len() >= n)
+}
 /// The game's outfits the guard has replaced this session (id, filed), each said once.
 static GUARDED: Mutex<Vec<(u32, u32)>> = Mutex::new(Vec::new());
 /// Set while our own code runs on the game's thread in the every-frame hook.
@@ -976,6 +1045,12 @@ fn look_pieces(asked: u64) -> Option<Pieces> {
             None => "could not be read".to_string(),
         }
     ));
+    // VISF+: Lucia's own outfit of this session, for the women who are turned into her.
+    if let (Some(p), Ok(mut story)) = (pieces.as_ref(), LUCIA_STORY.lock()) {
+        if takes_story_place(mem::u32(asked as usize + 8).unwrap_or(0), p, story.as_ref().map(|s| s.len())) {
+            *story = Some(p.clone());
+        }
+    }
     // larp-mods: only a list with pieces in it is kept. Read before the look's files are loaded it comes back empty
     // (12-07: all 9 of Mandy's looks read 0 at the take); kept, that empty list was used for the whole session.
     if let Ok(mut seen) = PIECES_SEEN.lock() {
@@ -1038,6 +1113,11 @@ unsafe extern "C" fn outfit_entered(regs: *mut Regs) {
         }
         return;
     };
+    // A ped of the lead's model that VISF+ owns (a booked Lucia, her twin, a woman turned into
+    // somebody else): not the lead. Her outfit is neither read nor replaced.
+    if is_left_alone(regs.rcx as usize) {
+        return;
+    }
     if lead.index == 0 {
         crate::wardrobe::note_lucia_ped(regs.rcx as usize, regs.ret.wrapping_sub(BASE.load(Relaxed) as u64));
     }
@@ -1150,6 +1230,9 @@ unsafe extern "C" fn create_entered(_regs: *mut Regs) {
     }
     if let Ok(mut seen) = PIECES_SEEN.lock() {
         seen.clear();
+    }
+    if let Ok(mut story) = LUCIA_STORY.lock() {
+        *story = None;
     }
     if let Ok(mut said) = GUARDED.lock() {
         said.clear();
@@ -1431,4 +1514,54 @@ pub fn code_ready(base: usize) -> bool {
         && check(OUTFIT_DEP_HAS_SLOT, &OUTFIT_DEP_HAS_SLOT_PROLOGUE)
         && call(WRAPPER_DRESS_SITE, APPLY_OUTFIT)
         && call(EVERY_FRAME_SITE, EVERY_FRAME_TARGET)
+}
+
+#[cfg(test)]
+mod story_tests {
+    use super::*;
+
+    #[test]
+    fn a_ped_visf_owns_is_known_by_address_and_handle() {
+        let list = left_alone_with(Vec::new(), 0x2626_995c0, 0x60012);
+        assert!(left_alone_in(&list, 0x2626_995c0, Some(0x60012)));
+        // Another ped at the same address later (another handle), or no readable handle: not her.
+        assert!(!left_alone_in(&list, 0x2626_995c0, Some(0x60013)));
+        assert!(!left_alone_in(&list, 0x2626_995c0, None));
+        assert!(!left_alone_in(&list, 0x2626_aaaa0, Some(0x60012)));
+        assert!(!left_alone_in(&list, 0, Some(0x60012)) && !left_alone_in(&[], 0x10, Some(1)));
+        // Remembered once; a new ped at the address replaces the old one; nothing without a ped or handle.
+        let list = left_alone_with(list, 0x2626_995c0, 0x60012);
+        assert_eq!(list.len(), 1);
+        let list = left_alone_with(list, 0x2626_995c0, 0x70099);
+        assert_eq!(list, [(0x2626_995c0, 0x70099)]);
+        assert_eq!(left_alone_with(list.clone(), 0, 5), list);
+        assert_eq!(left_alone_with(list.clone(), 5, 0), list);
+        // At most `LEFT_ALONE_MAX`: the oldest go first.
+        let mut many = Vec::new();
+        for i in 0..(LEFT_ALONE_MAX + 5) {
+            many = left_alone_with(many, 0x1000 + i * 0x100, 1 + i as u32);
+        }
+        assert_eq!(many.len(), LEFT_ALONE_MAX);
+        assert!(!left_alone_in(&many, 0x1000, Some(1)), "the oldest is forgotten");
+        assert!(left_alone_in(&many, 0x1000 + (LEFT_ALONE_MAX + 4) * 0x100, Some(LEFT_ALONE_MAX as u32 + 5)));
+    }
+
+    #[test]
+    fn lucias_story_outfit_is_the_games_biggest_composed_one_with_her_body() {
+        let body = |n: usize| -> Vec<(u32, u32)> { (0..n).map(|i| (if i < 6 { LUCIA_BODY[i] } else { 0x1000 + i as u32 }, 0x44e2_1c90)).collect() };
+        let dressed = body(59);
+        let underwear = body(55);
+        // The first outfit of hers the game composes in a session is taken...
+        assert!(takes_story_place(0xff0f_0403, &dressed, None));
+        // ...one of the same size takes its place (she changed clothes), a smaller one does not
+        // (underwear, a take-off of Undress).
+        assert!(takes_story_place(0xff0f_0403, &dressed, Some(59)));
+        assert!(!takes_story_place(0xff0f_0403, &underwear, Some(59)));
+        assert!(takes_story_place(0xff0f_0403, &dressed, Some(55)));
+        // One of her model's ordinary looks (kind 4: the default look a booked Lucia appears in) is not her story outfit.
+        assert!(!takes_story_place(0xff0f_0404, &dressed, None));
+        // Another character's outfit never is.
+        let vicki: Vec<(u32, u32)> = (0..59).map(|i| (0x2000 + i as u32, 0x44e2_1c90)).collect();
+        assert!(!takes_story_place(0xff0f_0403, &vicki, None));
+    }
 }

@@ -126,7 +126,7 @@ pub struct AnimPack {
 }
 
 impl BoneTrack {
-    #[inline]
+    #[cfg(test)]
     pub fn sample(&self, f0: usize, f1: usize, alpha: f32) -> (Option<Quat>, Option<Vec3>) {
         let q = self.rot.as_ref().map(|v| {
             let a = v[f0.min(v.len() - 1)];
@@ -268,7 +268,7 @@ impl PanimClip {
             let total = fc as f32;
             (time_secs * self.fps).rem_euclid(total)
         } else {
-            (time_secs * self.fps).clamp(0.0, max_f)
+            crate::math::clamp_lenient(time_secs * self.fps, 0.0, max_f)
         };
         let f0 = (f.floor() as usize) % fc;
         let f1 = if self.looping { (f0 + 1) % fc } else { (f0 + 1).min(fc - 1) };
@@ -457,6 +457,10 @@ pub fn packs_dir_candidates() -> Vec<PathBuf> {
             out.push(PathBuf::from(trimmed));
         }
     }
+    // The DLL in a mods folder: its own `intimacy\packs` (3.4.0).
+    if let Some(mods) = bbc_mods::paths::own_mods_folder() {
+        out.push(mods.join("intimacy").join("packs"));
+    }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(exe_dir) = exe.parent() {
             push_pack_candidates_for_dir(&mut out, exe_dir);
@@ -482,6 +486,9 @@ pub fn packs_dir() -> Option<PathBuf> {
 
 /// Canonical expected packs path (`<larp_root>\mods\intimacy\packs`) for error messages.
 pub fn expected_packs_dir_hint() -> PathBuf {
+    if let Some(mods) = bbc_mods::paths::own_mods_folder() {
+        return mods.join("intimacy").join("packs");
+    }
     let base = self_module_dir()
         .or_else(|| std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)))
         .map(|d| {
@@ -612,6 +619,99 @@ fn split_stage_objects(manifest: &str) -> Vec<&str> {
         }
     }
     out
+}
+
+/// Id of the merged pack of the "All Animations" setting (VISF Teleport Edition).
+pub const ALL_PACK_ID: &str = "all_animations";
+/// Its anchor type: no scene context asks for it, so it is only ever chosen by the setting.
+pub const ALL_PACK_ANCHOR: &str = "all";
+
+/// Pure: one pack with every position of every pack in `packs` (in their order), for the
+/// "All Animations" setting. A merged pack already in the list is not merged into itself.
+pub fn merged_pack(packs: &[AnimPack]) -> AnimPack {
+    let stages: Vec<Stage> = packs.iter().filter(|p| p.id != ALL_PACK_ID).flat_map(|p| p.stages.iter().cloned()).collect();
+    AnimPack {
+        id: ALL_PACK_ID.to_owned(),
+        name: format!("All Animations ({} positions)", stages.len()),
+        anchor_type: ALL_PACK_ANCHOR.to_owned(),
+        first_person_pack: false, // (by position: `is_first_person`)
+        stages,
+    }
+}
+
+/// Pure: where a scene starts inside the merged pack: at the first position of the first pack
+/// that `fits` the place of the scene (a car scene starts with the car positions, a bed scene
+/// with the bed positions). 0 if no pack fits.
+pub fn merged_start_index(packs: &[AnimPack], fits: impl Fn(&AnimPack) -> bool) -> usize {
+    let mut at = 0;
+    for p in packs.iter().filter(|p| p.id != ALL_PACK_ID) {
+        if fits(p) {
+            return at;
+        }
+        at += p.stages.len();
+    }
+    0
+}
+
+/// Pure: inside the merged pack, the first position of the pack after the one `stage_idx` belongs
+/// to (the "next pack" key); after the last pack it wraps to position 0.
+pub fn merged_next_pack_start(packs: &[AnimPack], stage_idx: usize) -> usize {
+    let mut at = 0;
+    for p in packs.iter().filter(|p| p.id != ALL_PACK_ID) {
+        if at > stage_idx {
+            return at;
+        }
+        at += p.stages.len();
+    }
+    0
+}
+
+/// Pure: inside the merged pack, the first position of the pack before the one `stage_idx`
+/// belongs to (the "previous pack" key); before the first pack comes the last one.
+pub fn merged_prev_pack_start(packs: &[AnimPack], stage_idx: usize) -> usize {
+    let (mut at, mut before) = (0, None);
+    let mut last = 0;
+    for p in packs.iter().filter(|p| p.id != ALL_PACK_ID && !p.stages.is_empty()) {
+        if at + p.stages.len() <= stage_idx {
+            before = Some(at);
+        }
+        last = at;
+        at += p.stages.len();
+    }
+    before.unwrap_or(last)
+}
+
+/// Pure: does this position belong to a first-person pack ("SFM POV")? Inside the merged pack it
+/// is the pack the position comes from that counts.
+pub fn is_first_person(packs: &[AnimPack], pack_idx: usize, stage_idx: usize) -> bool {
+    let Some(p) = packs.get(pack_idx) else { return false };
+    if p.id != ALL_PACK_ID {
+        return p.first_person_pack;
+    }
+    let mut at = 0;
+    for p in packs.iter().filter(|p| p.id != ALL_PACK_ID) {
+        at += p.stages.len();
+        if stage_idx < at {
+            return p.first_person_pack;
+        }
+    }
+    false
+}
+
+/// Keeps the merged pack in step with the "All Animations" setting: appended (as the last pack)
+/// while the setting is on, removed again when it is off. Returns `true` if the list changed.
+pub fn sync_merged_pack(packs: &mut Vec<AnimPack>, on: bool) -> bool {
+    let has = packs.iter().any(|p| p.id == ALL_PACK_ID);
+    if on && !has && packs.iter().any(|p| !p.stages.is_empty()) {
+        let merged = merged_pack(packs);
+        packs.push(merged);
+        true
+    } else if !on && has {
+        packs.retain(|p| p.id != ALL_PACK_ID);
+        true
+    } else {
+        false
+    }
 }
 
 /// Loads one pack folder (`pack.json` + referenced `.panim` files).
@@ -822,7 +922,7 @@ pub fn load_all_packs() -> Vec<AnimPack> {
             .collect::<Vec<_>>()
             .join(" | ");
         tracing::error!(
-            "intimacy: NO .panim animation packs found! Expected packs in '{}' (searched: {}). Extract the full VISF zip (including mods\\intimacy\\packs\\) into your LARP folder or reinstall with BBC Mod Manager.",
+            "intimacy: NO .panim animation packs found! Expected packs in '{}' (searched: {}). Extract the full VISF+ zip (including mods\\intimacy\\packs\\) into your LARP folder or reinstall with BBC Mod Manager.",
             expected_packs_dir_hint().display(),
             searched,
         );
@@ -910,6 +1010,120 @@ mod tests {
         assert_eq!(json_str_field(objs[1], "strip").as_deref(), Some("full"));
     }
 
+    /// A pack ported from Skyrim SexLab animations (`tools/skyrim-port`) loads like the others
+    /// and is complete: `id`, its title and at least `min` positions.
+    fn ported_pack(id: &str, title: &str, min: usize) -> AnimPack {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("packs").join(id);
+        let pack = load_pack_dir(&dir).unwrap_or_else(|e| panic!("{id} loads: {e}"));
+        assert_eq!((pack.id.as_str(), pack.anchor_type.as_str()), (id, "bed"));
+        assert_eq!(pack.name, format!("{title} ({} Positions)", pack.stages.len()));
+        assert!(pack.stages.len() >= min, "at least {min} positions, got {}", pack.stages.len());
+        let mut ids: Vec<&str> = pack.stages.iter().map(|s| s.id.as_str()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), pack.stages.len(), "every position has its own id");
+        for s in &pack.stages {
+            let c = &s.clip;
+            assert!(c.looping && c.frame_count >= 10 && (c.fps - 30.0).abs() < 0.01, "{}: {} frames @ {}", s.id, c.frame_count, c.fps);
+            assert!((c.duration - (c.frame_count - 1) as f32 / c.fps).abs() < 0.01, "{}: duration {}", s.id, c.duration);
+            assert_eq!(c.actors.len(), 2, "{}", s.id);
+            // Actor 0 is Jason's rig, actor 1 hers; both carry the full 72-bone body.
+            assert_eq!((c.actors[0].rig_kind, c.actors[1].rig_kind), (0, 1), "{}", s.id);
+            for a in &c.actors {
+                assert_eq!(a.tracks.len(), 72, "{}", s.id);
+                for t in &a.tracks {
+                    let rot = t.rot.as_ref().expect("every bone has a rotation track");
+                    assert_eq!(rot.len(), c.frame_count as usize, "{}", s.id);
+                    assert!(rot.iter().all(|q| ((q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w) - 1.0).abs() < 1e-3), "{}: unit rotations", s.id);
+                }
+                // The two hips stay within reach of the anchor and above the floor the file was made for.
+                let root = a.tracks.iter().find(|t| t.bone_hash == 0x6686_685C).and_then(|t| t.trans.as_ref()).expect("root motion");
+                assert!(root.iter().all(|p| p.x.abs() < 1.5 && p.y.abs() < 1.5 && p.z > -0.97 && p.z < 0.2), "{}: root stays near the anchor", s.id);
+                // Starting height from the pack file: between a few cm down and 15 cm up.
+                assert!(a.root_offset.x == 0.0 && a.root_offset.y == 0.0 && (-0.05..=0.15).contains(&a.root_offset.z), "{}: offset {:?}", s.id, a.root_offset);
+            }
+            // The loop closes: last frame = first frame.
+            for a in &c.actors {
+                for t in &a.tracks {
+                    let rot = t.rot.as_ref().unwrap();
+                    let (f, l) = (rot[0], rot[rot.len() - 1]);
+                    let dot = (f.x * l.x + f.y * l.y + f.z * l.z + f.w * l.w).abs();
+                    assert!(dot > 0.999, "{}: bone {:#x} does not close its loop (dot {dot})", s.id, t.bone_hash);
+                }
+            }
+        }
+        pack
+    }
+
+    /// The mood her voice clips follow in this position (the names steer it).
+    fn mood_of(pack: &AnimPack, id: &str) -> crate::audio::VocalMood {
+        let s = pack.stages.iter().find(|s| s.id == id).unwrap_or_else(|| panic!("{id} missing"));
+        crate::audio::VocalMood::classify(&s.id, &s.label, s.oral_mouth_open).for_her_voice(s.oral_role, &s.id, &s.label)
+    }
+
+    fn role_of(pack: &AnimPack, id: &str) -> OralRole {
+        pack.stages.iter().find(|s| s.id == id).unwrap_or_else(|| panic!("{id} missing")).oral_role
+    }
+
+    #[test]
+    #[ignore = "needs the Skyrim packs converted with tools/skyrim-port (not shipped)"]
+    fn skyrim_v1_pack_is_complete() {
+        let pack = ported_pack("skyrim_v1", "Skyrim V1", 22);
+        // The names steer sounds and moans.
+        let mood = |id: &str| mood_of(&pack, id);
+        use crate::audio::VocalMood;
+        assert_eq!(mood("01_foreplay_kiss"), VocalMood::ForeplayKiss);
+        assert_eq!(mood("03_foreplay_standing_cunnilingus"), VocalMood::ForeplayKiss);
+        assert_eq!(mood("04_kneeling_blowjob"), VocalMood::Oral);
+        assert_eq!(mood("05_sitting_blowjob"), VocalMood::Oral);
+        assert_eq!(mood("06_cowgirl_hand_holding"), VocalMood::FastSex);
+        assert_eq!(mood("12_doggy"), VocalMood::SlowSex);
+        // Who uses the mouth (upstream VISF 0.1.9 reads it from the names).
+        assert_eq!(role_of(&pack, "03_foreplay_standing_cunnilingus"), OralRole::MaleToFemale);
+        assert_eq!(role_of(&pack, "04_kneeling_blowjob"), OralRole::FemaleToMale);
+        assert_eq!(role_of(&pack, "12_doggy"), OralRole::None);
+    }
+
+    #[test]
+    #[ignore = "needs the Skyrim packs converted with tools/skyrim-port (not shipped)"]
+    fn skyrim_v2_pack_is_complete_and_shares_no_position_with_v1() {
+        let pack = ported_pack("skyrim_v2", "Skyrim V2", 15);
+        assert_eq!(pack.stages.len(), 15);
+        let mood = |id: &str| mood_of(&pack, id);
+        use crate::audio::VocalMood;
+        assert_eq!(mood("01_foreplay_laying_handjob"), VocalMood::ForeplayKiss);
+        assert_eq!(mood("02_foreplay_facesit_cunnilingus"), VocalMood::ForeplayKiss);
+        assert_eq!(mood("03_sixty_nine_male_top"), VocalMood::Oral);
+        assert_eq!(mood("04_standing_blowjob"), VocalMood::Oral);
+        assert_eq!(mood("09_cowgirl_squatting"), VocalMood::FastSex);
+        assert_eq!(mood("06_spooning_anal"), VocalMood::SlowSex);
+        assert_eq!(role_of(&pack, "02_foreplay_facesit_cunnilingus"), OralRole::MaleToFemale);
+        assert_eq!(role_of(&pack, "03_sixty_nine_male_top"), OralRole::Mutual69);
+        assert_eq!(role_of(&pack, "04_standing_blowjob"), OralRole::FemaleToMale);
+        // No position of V2 is one of V1: no clip starts in the same pose (first rotation of
+        // every bone of both actors) as a V1 clip.
+        let v1 = ported_pack("skyrim_v1", "Skyrim V1", 22);
+        let first_pose = |s: &Stage| -> Vec<[i32; 4]> {
+            s.clip
+                .actors
+                .iter()
+                .flat_map(|a| a.tracks.iter())
+                .map(|t| {
+                    let q = t.rot.as_ref().unwrap()[0];
+                    // Sign-free and rounded to 0.001.
+                    let k = if q.w < 0.0 { -1000.0 } else { 1000.0 };
+                    [(q.x * k).round() as i32, (q.y * k).round() as i32, (q.z * k).round() as i32, (q.w * k).round() as i32]
+                })
+                .collect()
+        };
+        let v1_poses: Vec<_> = v1.stages.iter().map(first_pose).collect();
+        for s in &pack.stages {
+            let p = first_pose(s);
+            assert!(!v1_poses.contains(&p), "{} is also in Skyrim V1", s.id);
+            assert!(!v1.stages.iter().any(|o| o.label == s.label), "{}: label '{}' is also in Skyrim V1", s.id, s.label);
+        }
+    }
+
     #[test]
     fn packs_dir_finds_flat_and_skips_empty_candidate() {
         let base = std::env::temp_dir().join(format!("visf-pack-test-{}", std::process::id()));
@@ -931,7 +1145,7 @@ mod tests {
 
     #[test]
     fn bundled_packs_parse_with_exact_oral_roles() {
-        let packs_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("packs");
+        let packs_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("packs");
         if !packs_root.is_dir() {
             return;
         }
@@ -992,7 +1206,7 @@ mod tests {
 
     #[test]
     fn contact_mode_classifies_boobjob_foreplay_oral_and_vaginal_cleanly() {
-        let packs_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("packs");
+        let packs_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("packs");
         if !packs_root.is_dir() {
             return;
         }
@@ -1006,9 +1220,33 @@ mod tests {
         assert_eq!(miss.contact_mode, ContactMode::Vaginal);
     }
 
+    /// The ported Skyrim packs name their positions their own way: each one is what it shows.
+    #[test]
+    #[ignore = "needs the Skyrim packs converted with tools/skyrim-port (not shipped)"]
+    fn skyrim_positions_are_classified_by_what_they_show() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("packs");
+        let mut seen = 0;
+        for id in ["skyrim_v1", "skyrim_v2"] {
+            let pack = load_pack_dir(&root.join(id)).unwrap();
+            for s in &pack.stages {
+                println!("{id}/{}: {:?} {:?}", s.id, s.contact_mode, s.oral_role);
+                let want = match s.id.as_str() {
+                    "01_foreplay_kiss" | "02_foreplay_cuddle_fingering" | "01_foreplay_laying_handjob" | "05_laying_titfuck" => ContactMode::Foreplay,
+                    "03_foreplay_standing_cunnilingus" | "04_kneeling_blowjob" | "05_sitting_blowjob" => ContactMode::Oral,
+                    "02_foreplay_facesit_cunnilingus" | "03_sixty_nine_male_top" | "04_standing_blowjob" => ContactMode::Oral,
+                    "06_spooning_anal" => ContactMode::Anal,
+                    _ => ContactMode::Vaginal,
+                };
+                assert_eq!(s.contact_mode, want, "{id}/{}", s.id);
+                seen += 1;
+            }
+        }
+        assert_eq!(seen, 37);
+    }
+
     #[test]
     fn only_sfm_pov_pack_enables_first_person_pack_flag() {
-        let packs_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("packs");
+        let packs_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("packs");
         if !packs_root.is_dir() {
             return;
         }

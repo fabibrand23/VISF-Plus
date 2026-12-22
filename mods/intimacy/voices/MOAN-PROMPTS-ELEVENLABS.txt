@@ -1,0 +1,218 @@
+VISF+ MOAN PROMPTS (ELEVENLABS v3)  -  reworked texts for moans\foreplay, oral, slow, normal, fast
+==========================================================================================================
+
+This file is not a voice and does not disturb the mod. It belongs to VOICE-PROMPTS-ELEVENLABS.txt
+(which has the API call, the post-processing and the checks in detail).
+
+Voice: a stock voice, a voice made with Voice Design, or a clone of a person who agreed to it.
+Never a clone from game, film or other recordings of someone who has not agreed.
+
+
+==========================================================================================================
+PART 1 - WHY SIMPLE MOAN TEXTS SOUND STIFF
+==========================================================================================================
+
+Old example:    [sigh] Mmmm... ahh... mmm... aaaaah...
+New example:    [soft moan] Mmm... [kissing] mmh... [breathy] ahh...
+
+1. No direction for the sound itself.
+   Without directions the model tends to read "Mmm... ahh... ohh" aloud: same loudness, same
+   length, same pitch. The shipped voices (Jessica, Roxy) have an instruction before almost
+   every sound saying HOW it sounds: [moaning] [soft moan] [low moan] [long moan] [shaky moan]
+   [muffled moan] [high-pitched moan] [cries out in pleasure]. That is the biggest difference.
+
+2. Only one tag at the start, and a mood tag at that.
+   [sigh] makes one sigh, then the model reads again. [whisper] and [quietly] take the voice
+   out: a whispered "ahh" has no tone left and sounds flat. In the good texts the direction
+   changes two or three times per line (soft -> lower -> breathe out). That change in the
+   middle of the line is what you hear as feeling.
+
+3. No breathing.
+   Real moaning is half breath. The good texts use it as a direction of its own:
+   [breathing heavily] [panting] [gasps] [catches breath] [inhales slowly] [exhales]
+   [slow exhale] [breathing through nose]. Simple texts have no breath at all.
+
+4. The rhythm is a metronome.
+   Five or six sounds, all built the same, all with the same pause between them. Better: mix
+   them. Three dots = pause, comma = quickly one after another ("ah, ah, ah"), exclamation
+   mark = a thrust ("Ah! Ah!"), and short and long sounds side by side ("Ah... ahhh...").
+
+5. Too many sounds per line.
+   Good lines have 3 to 5 sounds, which gives 3 to 7 seconds. Longer chains turn into a list.
+   For more variety make more short clips rather than longer ones.
+
+6. The folders sound alike.
+   Often foreplay, slow and normal differ only in the number of letters. Each folder should
+   have its own sound (see PART 3): foreplay = kisses, humming, soft laughter; oral = muffled,
+   breathing through the nose; slow = long low sounds; normal = an even rhythm; fast = short
+   bursts, panting, cries.
+
+7. Whole sentences in moans\fast.
+   The moan folders play almost without a break in a scene. A sentence like "Fuck, that's so
+   good!" stands out as a repeat after the third time. Sentences belong in phrases\sex, where
+   "Dirty Talk Frequency" in the mod menu sets how often they come. The fast texts below are
+   therefore sounds only, with one word at most ("Yes!", "Oh god!"). PART 4 has such
+   sentences ready for phrases\sex.
+
+8. Number every folder cleanly.
+   Use 01 to 15 in every folder, without gaps or duplicates.
+
+
+==========================================================================================================
+PART 2 - HOW THE SHIPPED VOICES WERE MADE (settings)
+==========================================================================================================
+
+  model               eleven_v3  (only this model plays the [tags]; others read them aloud)
+  stability           0.0        ("Creative": the directions are played the strongest, every
+                                  take is different)
+  similarity_boost    0.75
+  output              pcm_22050  (16 bit, mono)
+
+  Up to 3 takes per text. Each is checked and kept only if
+    - it is between 1.2 and 10 seconds long (moans\fast: from 1.0 seconds),
+    - it is not nearly silent,
+    - speech recognition (ElevenLabs scribe_v1) hears NO word of a tag. If it hears
+      "moaning", "panting", "muffled" ..., the direction was read out instead of played:
+      drop the take and generate it again.
+  Then: cut the silence at the start and the end, bring it to the same loudness, fade in
+  and out over 15 ms.
+
+  What matters most: stability 0.0 and sorting out. With higher stability the sounds are
+  more even and so more read-out. At 0.0 a take sometimes misses; just generate it again
+  (the same text gives a different take every time).
+
+  The texts alone do not do it. A voice that already sounds breathy and close when it simply
+  speaks moans more believably than a clear announcer's voice.
+
+
+==========================================================================================================
+PART 3 - THE TEXTS (15 per folder, as JSON)
+==========================================================================================================
+
+Writing: tags in [square brackets], lower case, English, right BEFORE the sound. A tag holds
+until the next one. Three single dots "..." (not the one ellipsis character).
+Every tag below appears in the texts of the shipped voices.
+
+{
+  "moans/foreplay": {
+    "01": "[soft moan] Mmm... [kissing] mmh... [breathy] ahh...",
+    "02": "[inhales slowly] Ohh... [soft moan] mmm... [giggles softly] mm-hm...",
+    "03": "[breathy] Hmm... [satisfied sigh] ahh... [soft moan] mmmh...",
+    "04": "[kissing] Mmm... mmm... [breathy moan] ohh, yes...",
+    "05": "[breathy moan] Mmm... [soft moan] ahh... [exhales slowly] ohh...",
+    "06": "[giggles softly] Mmh... [low moan] ohh... [breathy] mmm, yes...",
+    "07": "[hums] Mmm-hmm... [soft moan] ahh... [kissing] mmh...",
+    "08": "[gasps] Oh... [moaning softly] mmm... ahh... [slow exhale] ohh...",
+    "09": "[breathy] Ahh... [shaky moan] mmmh... [soft giggle] mm...",
+    "10": "[kissing] Mmh... [inhales slowly] ohh... [soft moan] mmm... ahh...",
+    "11": "[low moan] Mmmm... [breathy] oh... oh... [satisfied sigh] ahh...",
+    "12": "[moaning softly] Ahh... mmm... [catches breath] oh... [soft moan] mmmh...",
+    "13": "[kissing] Mmm... [satisfied sigh] ohh... [breathy moan] ahh... mmh...",
+    "14": "[soft moan] Mmh... [whimpering] ah... ahh... [exhales slowly] ohh...",
+    "15": "[breathy] Mmm, yes... [soft moan] ohh... [giggles softly] mmh... [slow exhale] ahh..."
+  },
+  "moans/oral": {
+    "01": "[muffled moan] Mmm... mmh... [breathing through nose] mm...",
+    "02": "[muffled] Mmh... mmm... [hums] mm-hmm...",
+    "03": "[humming] Mmmm... [muffled moan] mmh... mmh...",
+    "04": "[muffled] Mm... mm... mmh... [catches breath] ah... [muffled] mmm...",
+    "05": "[muffled moan] Mmmmh... [breathing through nose] mm... [hums] mmm...",
+    "06": "[catches breath] Ahh... [muffled] mmm... mmh... mmm...",
+    "07": "[muffled] Mmh, mmh, mmh... [muffled moan] mmmm...",
+    "08": "[hums] Mm-hmm... [muffled] mmh... [gasps] ah... [muffled moan] mmm...",
+    "09": "[muffled moan] Mmm... [breathing through nose] mmh... mmh... [humming] mmmm...",
+    "10": "[muffled] Mmh... mm... [catches breath] ohh... [muffled] mmm... mmh...",
+    "11": "[muffled moan] Mmmh... mmmh... [hums] mmm...",
+    "12": "[breathing through nose] Mm... [muffled] mmh, mmh... [muffled moan] mmmm...",
+    "13": "[gasps] Ah... [breathy] ohh... [muffled] mmm... mmh... mm...",
+    "14": "[humming] Mmm... mmm... [muffled moan] mmmh... [breathing through nose] mm...",
+    "15": "[muffled] Mmh... mmh... [catches breath] ahh... [muffled moan] mmmm... mmh..."
+  },
+  "moans/slow": {
+    "01": "[long moan] Ahhh... [breathing heavily] mmm... [low moan] ohhh...",
+    "02": "[moaning softly] Ohhh... [exhales slowly] ahh... [long moan] mmmmh...",
+    "03": "[low moan] Mmmm... [gasps] oh... [long moan] ahhhh...",
+    "04": "[inhales slowly] Ohh... [shaky moan] ahhh... [slow exhale] mmm...",
+    "05": "[long moan] Ohhhh... yes... [breathing heavily] ahh... mmm...",
+    "06": "[moaning] Ahh... [long moan] ahhhh... [satisfied sigh] mmm...",
+    "07": "[breathy moan] Mmmh... [low moan] ohhh... [exhales] ahh...",
+    "08": "[shaky moan] Ah... ahhh... [breathing heavily] ohh... [long moan] mmmm...",
+    "09": "[long moan] Mmmmm... [catches breath] oh... [moaning softly] ahhh...",
+    "10": "[moans] Ohh... so deep... [long moan] ahhhh...",
+    "11": "[low moan] Ahhh... [inhales slowly] mmm... [trembling moans] ohh... ohhh...",
+    "12": "[low moan] Ohhh... [long moan] mmmmh... [satisfied sigh] ahh...",
+    "13": "[moaning softly] Mmm... ahh... [long moan] ohhhh... [slow exhale] ahh...",
+    "14": "[gasps] Ah... [low moan] mmmm... [shaky moan] ahhh... yes...",
+    "15": "[breathing heavily] Ohh... [long moan] ahhhh... [satisfied moan] mmmh..."
+  },
+  "moans/normal": {
+    "01": "[moaning] Ah... ah... mmm... [breathy] ohh...",
+    "02": "[moans] Oh... oh... oh... [moaning louder] ahh...",
+    "03": "[moaning] Mmh... ah... ah... yes... [panting] ahh...",
+    "04": "[breathing heavily] Ah... [moans] ohh... ah... mmm...",
+    "05": "[shaky moan] Ahh... ah... [moaning] oh, yes... mmm...",
+    "06": "[moans] Mm... ah... mm... ah... [gasps] oh...",
+    "07": "[moaning] Ohh... yes... [breathless] ah... ah... mmmh...",
+    "08": "[panting] Ah... ah... [moans] ohh... [moaning] mmm... ah...",
+    "09": "[moaning louder] Ahh... oh... oh... [breathy] mmm, yes...",
+    "10": "[gasps] Oh... [moaning] ah... ah... ahh... [exhales] mmm...",
+    "11": "[moans] Mmmh... ah... [high-pitched moan] ahh... [panting] oh... oh...",
+    "12": "[moaning] Oh... mmm... oh... [shaky moan] ahhh...",
+    "13": "[breathless] Ah... yes... [moans] ah... ah... [moaning louder] ohh...",
+    "14": "[moaning] Ah... ahh... [catches breath] oh... [moans] mmm... ah...",
+    "15": "[moans] Ohh... ah... ah... [breathing heavily] mmm... [moaning] ahh, yes..."
+  },
+  "moans/fast": {
+    "01": "[moaning loudly] Ah! Ah! Ahh!",
+    "02": "[panting] Ah, ah, ah... [moans loudly] ohh!",
+    "03": "[intense moan] Ohh! [gasping] ah! ah! [panting heavily] ahh...",
+    "04": "[breathless] Ah, ah, ah, ah... [high-pitched moan] ahh!",
+    "05": "[moaning louder] Oh! Oh! Oh! [panting] ahh... yes!",
+    "06": "[cries out in pleasure] Ahh! [panting heavily] ah... ah... ah...",
+    "07": "[gasping] Oh! Oh god! [moaning loudly] ah! ahh!",
+    "08": "[panting] Mmh! Ah! Ah! [cries out] ohh!",
+    "09": "[intense moaning] Ah! Ahh! Yes! [breathless] ah, ah...",
+    "10": "[shaky moans] Ah, ah, ah... [moaning loudly] ohh! [gasping] ah!",
+    "11": "[moaning loudly] Oh! Ah! Oh! [panting heavily] ahh... ahh...",
+    "12": "[high-pitched moans] Ah! Ah! Ah! [catches breath] ohh...",
+    "13": "[breathless] Yes! Ah! [moaning louder] ah! ah! ahh!",
+    "14": "[gasping] Ah... ah... [cries out in pleasure] ohhh! [panting] ah, ah...",
+    "15": "[trembling moans] Ahh! Ah! [moaning loudly] oh, oh, oh... [cries out] ahh!"
+  }
+}
+
+
+==========================================================================================================
+PART 4 - SENTENCES FOR phrases\sex (instead of moans\fast)
+==========================================================================================================
+
+{
+  "phrases/sex": {
+    "01": "[breathless] Oh... so good... [moans] don't stop...",
+    "02": "[gasping] Fuck, that's so good... [moaning] ahh...",
+    "03": "[moaning] Yeah... I love it... mmm...",
+    "04": "[breathy] That's so good... [moans] ahh...",
+    "05": "[panting] Fuck, keep going... [moans] ah...",
+    "06": "[breathless] Yeah, I love it... [moaning louder] ohh...",
+    "07": "[breathy] So good, baby... [moaning] ahh...",
+    "08": "[gasping] Fuck me harder... [cries out] ah!"
+  }
+}
+
+
+==========================================================================================================
+PART 5 - HOW TO WRITE MORE
+==========================================================================================================
+
+  Plan of a line:   [how the first sound sounds] sound... sound... [breath or change] sound...
+
+  - Start with a sound tag ([moaning], [soft moan], [low moan] ...), not with a mood tag
+    ([whisper], [quietly], [sigh]).
+  - Change once in the middle of the line: louder, lower, shaky, or a breath.
+  - Every second line gets a breath tag.
+  - Write sounds of uneven length (Ah... ahhh...), never more than 6 sounds.
+  - Use many different opening tags per folder (7 to 11 per folder above), otherwise the clips
+    sound alike.
+  - No words that are only directions outside the brackets (they would be spoken).
+  - If a tag is read out instead of played: generate the same line again. If it happens three
+    times, swap the tag for one of those used above.

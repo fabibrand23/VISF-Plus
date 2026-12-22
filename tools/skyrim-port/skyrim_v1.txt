@@ -1,0 +1,40 @@
+# Positions of the pack "Skyrim V1": which Skyrim SexLab stage becomes which GTA position.
+# Source: SLAL packs the user downloaded (for their own use): Billyy's SLAL Animations,
+# Animations by Leito, NibblesAnims. Only consensual man / woman pairs.
+#
+# pack <id> | <name, %N = number of positions> | <anchor type>
+# dir  <key> = <folder below the Skyrim packs root>
+# <id> | <label> | <dir key> | <file prefix> | <stage> | <bend, degrees>
+#
+# Files are <prefix>_A1_S<stage>.hkx (the woman) and <prefix>_A2_S<stage>.hkx (the man).
+# The label decides sounds and moans: "Blowjob" = oral, "Kiss" / "Foreplay" = foreplay,
+# "Cowgirl" = fast, everything else = slow sex.
+
+pack skyrim_v1 | Skyrim V1 (%N Positions) | bed
+
+dir billyy  = SLAL_Billyy_Animations v10.0 SE (For Automated SLSB Conversions Users)/SLAL_Billyy_Human/meshes/actors/character/animations/Billyy_Human
+dir leito   = SLAL_AnimationsByLeito_v1.6_Fixed_SSE/SLAL_AnimationsByLeito_v1.6/01-NonCreature/meshes/actors/character/animations/AnimationsByLeito
+dir nibbles = SLAL NibblesAnims 5.82 SE ESL/Humans/Meshes/actors/character/animations/NibblesAnims_Human
+
+01_foreplay_kiss                 | Standing Kiss (Foreplay)           | billyy  | B_SKiss1           | 3 | 0
+02_foreplay_cuddle_fingering     | Laying Cuddle Fingering (Foreplay) | billyy  | B_Finger3          | 3 | 0
+03_foreplay_standing_cunnilingus | Standing Cunnilingus (Foreplay)    | billyy  | B_StandCunn        | 3 | 0
+04_kneeling_blowjob              | Kneeling Blowjob                   | billyy  | B_KneelBJ2         | 3 | -20
+05_sitting_blowjob               | Sitting Blowjob                    | billyy  | B_MaleSitBJ        | 4 | -10
+06_cowgirl_hand_holding          | Cowgirl Hand Holding               | billyy  | B_CGHand           | 3 | 4
+07_laying_cowgirl                | Laying Cowgirl                     | billyy  | B_CGLay            | 3 | 4
+08_reverse_cowgirl               | Reverse Cowgirl                    | billyy  | B_RCG2             | 3 | 4
+09_missionary                    | Missionary                         | billyy  | B_Miss2            | 3 | -6
+10_laying_embrace                | Laying Embrace                     | billyy  | B_LayEmbrace       | 3 | 0
+11_sideways                      | Sideways                           | billyy  | B_Side             | 3 | 14
+12_doggy                         | Doggy                              | billyy  | B_Doggy1           | 3 | 14
+13_doggy_sideways                | Doggy Sideways                     | billyy  | B_Doggy5Side       | 3 | 14
+14_reverse_lotus                 | Reverse Lotus                      | billyy  | B_RevLotus         | 3 | 0
+15_standing_holding              | Standing Holding                   | billyy  | B_Hold             | 3 | 0
+16_standing_behind               | Standing Behind Holding            | billyy  | B_Beh2             | 3 | 14
+17_leito_lotus                   | Lotus (Leito)                      | leito   | leito_lotus        | 3 | -8
+18_leito_standing                | Standing (Leito)                   | leito   | leito_standing_2   | 3 | 14
+19_leito_missionary              | Missionary (Leito)                 | leito   | leito_missionary_3 | 3 | -6
+20_nibbles_lap                   | Lap (Nibbles)                      | nibbles | LapFuck            | 3 | -8
+21_nibbles_sideways              | Sideways (Nibbles)                 | nibbles | SidewaysFuck       | 3 | 14
+22_nibbles_cowgirl               | Cowgirl (Nibbles)                  | nibbles | cowgirl5           | 3 | 4

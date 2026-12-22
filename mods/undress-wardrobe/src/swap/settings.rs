@@ -133,14 +133,7 @@ const HEAD: &str = "\
 
 /// `character-swap.ini` beside `mods.ini` (launcher root: parent of `bin\` for LARP, or exe dir for flat VODKA).
 pub fn file() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    let root = if dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("bin")) {
-        dir.parent().unwrap_or(dir)
-    } else {
-        dir
-    };
-    Some(root.join("character-swap.ini"))
+    bbc_mods::paths::settings_file("character-swap.ini")
 }
 
 fn text_now() -> String {

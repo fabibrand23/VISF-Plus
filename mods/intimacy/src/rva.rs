@@ -1831,6 +1831,34 @@ pub fn lookup_model(key: u64) -> Option<(u32, usize)> {
     }
 }
 
+/// The 64-bit model key of a live ped (`lookup_model` the other way round: the whole table is
+/// walked, so not for every frame).
+pub fn ped_model_key(ped: usize) -> Option<u64> {
+    let b = base();
+    let want = ped_model_number(ped)?;
+    unsafe {
+        let buckets = rd::<u32>(b + RVA_MAP_COUNT)?.min(1 << 16) as usize;
+        for i in 0..buckets {
+            let bucket = b + RVA_MAP_BUCKETS + i * BUCKET_STRIDE;
+            let entries = (rd::<u32>(bucket + 4)? as usize).min(1 << 20);
+            let (Some(keys), Some(numbers)) = (rd::<usize>(bucket + 8), rd::<usize>(bucket + 0x18)) else { continue };
+            if entries == 0 || !is_valid_ptr(keys) || !is_valid_ptr(numbers) {
+                continue;
+            }
+            for e in 0..entries {
+                if rd::<u32>(numbers + e * 4).is_some_and(|n| n & NO_MODEL == want) {
+                    let key = rd::<u64>(keys + e * 8)?;
+                    // (Checked the usual way round: the entry may belong to a model no longer in use.)
+                    if lookup_model(key).is_some_and(|(n, _)| n == want) {
+                        return Some(key);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Resolves `CBaseModelInfo*` for a 64-bit `mm3_64` model key (e.g. `MANDY_MODEL_KEY`).
 pub fn lookup_model_record(key: u64) -> Option<usize> {
     lookup_model(key).map(|(_, rec)| rec)
@@ -1936,6 +1964,103 @@ pub fn item_def_exists(item: u32) -> bool {
     }
 }
 
+/// The pieces of `LOAD_LOOK` (`0x145BAFA20`), for `load_look_files`: address and entry bytes.
+const RVA_LOOK_SCOPE_BEGIN: usize = 0x0596_3500;
+const RVA_LOOK_SCOPE_END: usize = 0x0596_3510;
+const RVA_LOOK_REQUEST: usize = 0x007A_0F90;
+const RVA_LOOK_HAS_LOADED: usize = 0x051E_7FF0;
+const RVA_LOAD_ALL_REQUESTED: usize = 0x0596_34C0;
+const RVA_LOOK_RESOLVED: usize = 0x05BA_FB50;
+const LOOK_PARTS: [(usize, &[u8]); 6] = [
+    (RVA_LOOK_SCOPE_BEGIN, &[0xC6, 0x05, 0xDD, 0xFC, 0x20, 0x05, 0x01, 0x66, 0x89, 0x0D]),
+    (RVA_LOOK_SCOPE_END, &[0x80, 0x3D, 0xCD, 0xFC, 0x20, 0x05, 0x01, 0x75, 0x07]),
+    (
+        RVA_LOOK_REQUEST,
+        &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x38],
+    ),
+    (RVA_LOOK_HAS_LOADED, &[0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xCE, 0xE8]),
+    (RVA_LOAD_ALL_REQUESTED, &[0x56, 0x48, 0x83, 0xEC, 0x20, 0x66, 0x83, 0xF9, 0xFF, 0x74]),
+    (RVA_LOOK_RESOLVED, &[0x48, 0x89, 0xC8, 0x0F, 0xB7, 0x09, 0xF7, 0xC1, 0xFF, 0x3F, 0x00, 0x00]),
+];
+/// What every look is asked for with (`cx` in `LOAD_LOOK`).
+const LOOK_SCOPE: u16 = 0x1F;
+
+#[repr(C, align(16))]
+struct Look16([u8; 16]);
+
+/// `LOAD_LOOK(out, model, look, flags)` without its last step (VISF+ 3.2.2).
+///
+/// That step (`+0x1db7ca0` -> `+0x279f920(1, 1)`) works the outfit store's queue off at once and
+/// deletes the outfits that are due. The game does the same every frame, spread over its worker
+/// threads, and nothing waits for those: when both met, an outfit was deleted twice and the game
+/// stopped itself (`+0x3bf4` in its free, crashes of 14, 16 and 20 December 2026, at a scene's
+/// start). Without it the files are in as before, and the game's own work of the next frames
+/// finishes the outfit; everybody who needs it asks `has_look_loaded` or looks again.
+///
+/// # Safety
+/// On the game's main thread (`hook_every_frame_stream`). `out` (0x40 bytes) and `look` (16
+/// bytes, the resolved look is written back) must stay valid for the session.
+unsafe fn load_look_files(b: usize, out: *mut u8, model: u32, look: *mut u8, flags: u8) {
+    static KNOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let known = *KNOWN.get_or_init(|| {
+        let odd = LOOK_PARTS.iter().find(|(rva, entry)| {
+            // SAFETY: code of the game's loaded image.
+            unsafe { std::slice::from_raw_parts((b + rva) as *const u8, entry.len()) != *entry }
+        });
+        if let Some((rva, _)) = odd {
+            tracing::warn!("intimacy[look]: unexpected code at +{rva:#x}: looks are loaded with the game's whole routine");
+        }
+        odd.is_none()
+    });
+    unsafe {
+        if !known {
+            let whole: extern "win64" fn(*mut u8, u32, *mut u8, u8) = std::mem::transmute(b + RVA_LOAD_LOOK);
+            whole(out, model, look, flags);
+            return;
+        }
+        let begin: extern "win64" fn(u16) = std::mem::transmute(b + RVA_LOOK_SCOPE_BEGIN);
+        let end: extern "win64" fn() = std::mem::transmute(b + RVA_LOOK_SCOPE_END);
+        let request: extern "win64" fn(*mut u8, *const u32, *const u8, *const u32, u8, u8, u8, *const u8) =
+            std::mem::transmute(b + RVA_LOOK_REQUEST);
+        let has_loaded: extern "win64" fn(*mut u8) -> u8 = std::mem::transmute(b + RVA_LOOK_HAS_LOADED);
+        let load_all: extern "win64" fn(u16) = std::mem::transmute(b + RVA_LOAD_ALL_REQUESTED);
+        let resolved: extern "win64" fn(*mut u8, *mut u8) = std::mem::transmute(b + RVA_LOOK_RESOLVED);
+
+        look_request_head(std::slice::from_raw_parts_mut(out, 0x17), model, std::slice::from_raw_parts(look, 12), flags);
+        if (!model & NO_MODEL) == 0 {
+            return;
+        }
+        if rd::<u32>(out as usize + 8) == Some(0) {
+            let default_look: extern "win64" fn(*mut u8, u32, u32) = std::mem::transmute(b + RVA_DEFAULT_LOOK);
+            let mut first = Look16([0; 16]);
+            default_look(first.0.as_mut_ptr(), model, 0);
+            std::ptr::copy_nonoverlapping(first.0.as_ptr(), out.add(8), 12);
+        }
+        *out.add(0x12) = 1;
+        let (number, zero, zeros) = (model, 0u32, Look16([0; 16]));
+        begin(LOOK_SCOPE);
+        request(out, &number, out.add(8), &zero, flags, 1, 1, zeros.0.as_ptr());
+        end();
+        if has_loaded(out) == 0 {
+            load_all(LOOK_SCOPE);
+        }
+        let mut got = Look16([0; 16]);
+        resolved(out, got.0.as_mut_ptr());
+        std::ptr::copy_nonoverlapping(got.0.as_ptr(), look, 12);
+        std::ptr::copy_nonoverlapping(got.0.as_ptr(), out.add(8), 12);
+    }
+}
+
+/// Pure: the request as `LOAD_LOOK` begins it: no handle yet, the model, the look, the flags.
+fn look_request_head(out: &mut [u8], model: u32, look: &[u8], flags: u8) {
+    out[0..2].copy_from_slice(&[0, 0]);
+    out[4..8].copy_from_slice(&model.to_le_bytes());
+    out[8..20].copy_from_slice(&look[..12]);
+    out[0x14] = 0;
+    out[0x15] = flags;
+    out[0x16] = 0;
+}
+
 /// Requests streaming of the exact nude body/genital/nipple packs required by `target_ped`'s model
 /// onto `target_ped`'s `model_idx` (and source pack models) via `RVA_LOAD_LOOK` on the main-thread
 /// streaming-safe window (`0x140C4CE10`).
@@ -1979,7 +2104,7 @@ pub fn preload_mandy_nude_files(
         || need_all_tones;
     unsafe {
         let default_look: extern "win64" fn(*mut u8, u32, u32) = std::mem::transmute(b + RVA_DEFAULT_LOOK);
-        let load_look: extern "win64" fn(*mut u8, u32, *const u8, u8) = std::mem::transmute(b + RVA_LOAD_LOOK);
+        let load_look = |out: *mut u8, model: u32, look: *mut u8, flags: u8| load_look_files(b, out, model, look, flags);
 
         let stream_pack = |label: &str, key: u64, max_looks: usize, also_onto_src: bool| {
             let Some((pack_num, pack_rec)) = lookup_model(key) else { return };
@@ -1999,10 +2124,10 @@ pub fn preload_mandy_nude_files(
                 }
                 let kept: &'static mut [u8; 16] = Box::leak(Box::new(l));
                 let out_t: &'static mut [u8; 0x40] = Box::leak(Box::new([0u8; 0x40]));
-                load_look(out_t.as_mut_ptr(), target_num, kept.as_ptr(), 1);
+                load_look(out_t.as_mut_ptr(), target_num, kept.as_mut_ptr(), 1);
                 if also_onto_src && pack_num != target_num {
                     let out_p: &'static mut [u8; 0x40] = Box::leak(Box::new([0u8; 0x40]));
-                    load_look(out_p.as_mut_ptr(), pack_num, kept.as_ptr(), 1);
+                    load_look(out_p.as_mut_ptr(), pack_num, kept.as_mut_ptr(), 1);
                 }
                 count += 1;
             }
@@ -2019,10 +2144,10 @@ pub fn preload_mandy_nude_files(
                 default_look(look.as_mut_ptr(), lucia_num, idx);
                 let kept: &'static mut [u8; 16] = Box::leak(Box::new(look));
                 let out_l: &'static mut [u8; 0x40] = Box::leak(Box::new([0u8; 0x40]));
-                load_look(out_l.as_mut_ptr(), lucia_num, kept.as_ptr(), 1);
+                load_look(out_l.as_mut_ptr(), lucia_num, kept.as_mut_ptr(), 1);
                 if target_num != lucia_num {
                     let out_t: &'static mut [u8; 0x40] = Box::leak(Box::new([0u8; 0x40]));
-                    load_look(out_t.as_mut_ptr(), target_num, kept.as_ptr(), 1);
+                    load_look(out_t.as_mut_ptr(), target_num, kept.as_mut_ptr(), 1);
                 }
             }
             tracing::info!("intimacy: requested Lucia fr1 nude pieces stream onto lucia={lucia_num} & target={target_num}");
@@ -2079,7 +2204,7 @@ pub fn preload_male_nude_files(target_ped: usize, genitals_item: u32) {
     };
     unsafe {
         let default_look: extern "win64" fn(*mut u8, u32, u32) = std::mem::transmute(b + RVA_DEFAULT_LOOK);
-        let load_look: extern "win64" fn(*mut u8, u32, *const u8, u8) = std::mem::transmute(b + RVA_LOAD_LOOK);
+        let load_look = |out: *mut u8, model: u32, look: *mut u8, flags: u8| load_look_files(b, out, model, look, flags);
 
         let stream_pack = |label: &str, key: u64, max_looks: usize, also_onto_src: bool| {
             let Some((pack_num, pack_rec)) = lookup_model(key) else { return };
@@ -2100,10 +2225,10 @@ pub fn preload_male_nude_files(target_ped: usize, genitals_item: u32) {
                 let flags: u8 = if count < 8 { 0x22 } else { 1 };
                 let kept: &'static mut [u8; 16] = Box::leak(Box::new(l));
                 let out_t: &'static mut [u8; 0x40] = Box::leak(Box::new([0u8; 0x40]));
-                load_look(out_t.as_mut_ptr(), target_num, kept.as_ptr(), flags);
+                load_look(out_t.as_mut_ptr(), target_num, kept.as_mut_ptr(), flags);
                 if also_onto_src && pack_num != target_num {
                     let out_p: &'static mut [u8; 0x40] = Box::leak(Box::new([0u8; 0x40]));
-                    load_look(out_p.as_mut_ptr(), pack_num, kept.as_ptr(), flags);
+                    load_look(out_p.as_mut_ptr(), pack_num, kept.as_mut_ptr(), flags);
                 }
                 count += 1;
             }
@@ -2121,6 +2246,24 @@ pub fn preload_male_nude_files(target_ped: usize, genitals_item: u32) {
         };
         stream_pack(label, key, max_looks, true);
     }
+}
+
+/// The game's timecycle modifier table and its lookup `(table, hash) -> index or -1`
+/// (`0x140682040`, the routine `SET_TRANSITION_TIMECYCLE_MODIFIER` resolves its argument with).
+const RVA_TC_LOOKUP: usize = 0x0068_2040;
+const RVA_TC_TABLE: usize = 0x0AB4_68C0;
+const TC_LOOKUP_ENTRY: [u8; 9] = [0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xCE, 0xE8];
+
+/// The index of the timecycle modifier with name hash `hash` (`None`: not there, or the routine
+/// is not the one of this game build). Read-only; on the game's script thread.
+pub fn timecycle_modifier_index(hash: u32) -> Option<i32> {
+    let b = base();
+    if b == 0 || unsafe { rd::<[u8; 9]>(b + RVA_TC_LOOKUP) } != Some(TC_LOOKUP_ENTRY) {
+        return None;
+    }
+    let f: unsafe extern "win64" fn(usize, u32) -> i32 = unsafe { std::mem::transmute(b + RVA_TC_LOOKUP) };
+    let idx = unsafe { f(b + RVA_TC_TABLE, hash) };
+    (idx >= 0).then_some(idx)
 }
 
 /// Current local player `CPed*`, or `None` during load/switch.
@@ -2529,10 +2672,36 @@ pub fn find_mandy_near(player: usize, origin: Vec3, max_dist: f32) -> Option<(us
     best.map(|(p, pos, _)| (p, pos))
 }
 
+/// Is `ped` a living human? Dead and dying peds are out, and so is everything without a human
+/// hand (animals have no finger bones; the scenes need the whole human skeleton).
+pub fn is_living_human(ped: usize) -> bool {
+    if is_ped_dead_or_dying(ped) {
+        return false;
+    }
+    let Some(skel) = entity_skeleton(ped) else { return false };
+    ["SKEL_R_Finger11", "SKEL_Head"]
+        .iter()
+        .all(|name| bone_index_from_tag(skel, crate::math::joaat32(name)).is_some())
+}
+
+/// Finds the nearest live non-player ped within `max_dist` meters of `origin` that `wanted`
+/// accepts, with its distance.
+pub fn find_nearest_ped_where(player: usize, origin: Vec3, max_dist: f32, wanted: impl Fn(usize) -> bool) -> Option<(usize, f32)> {
+    let mut best: Option<(usize, f32)> = None;
+    for_each_live_ped(player, |ped, pos, _| {
+        let d = pos.dist(origin);
+        if d <= max_dist && best.map_or(true, |b| d < b.1) && wanted(ped) {
+            best = Some((ped, d));
+        }
+    });
+    best
+}
+
 /// Finds the nearest live non-player ped within `max_dist` meters of `origin` (for debug/replay hotkey).
 pub fn find_nearest_ped(player: usize, origin: Vec3, max_dist: f32) -> Option<(usize, Vec3)> {
     let mut best: Option<(usize, Vec3, f32)> = None;
     for_each_live_ped(player, |ped, pos, _| {
+        if crate::extra_girl::pairs::reserved(ped) { return }
         let d = pos.dist(origin);
         if d <= max_dist && best.map_or(true, |b| d < b.2) {
             best = Some((ped, pos, d));
@@ -2874,6 +3043,39 @@ pub fn entity_interior_location(ent: usize) -> u32 {
         0 => 0xFFFC_FFFF,
         loc => loc,
     }
+}
+
+/// Is there nothing solid of the map (walls, floors, pillars) on the straight line between the
+/// two standing places `from` and `spot` (ped centres, about 0.95 m above the floor)? Checked at
+/// thigh and at chest height. A place behind a wall, in the next room or inside a wall fails.
+pub fn same_room(from: Vec3, spot: Vec3) -> bool {
+    [-0.35f32, 0.30].iter().all(|dz| {
+        probe_world_ray(
+            Vec3::new(from.x, from.y, from.z + dz),
+            Vec3::new(spot.x, spot.y, spot.z + dz),
+            WORLD_PROBE_FLAGS_MAP,
+        )
+        .is_none()
+    })
+}
+
+/// Is no wall of the map closer than `clearance_m` to the standing place `spot`, in any of eight
+/// directions (at hip height)? So a body there does not reach into a wall.
+pub fn walls_clear_around(spot: Vec3, clearance_m: f32) -> bool {
+    if clearance_m <= 0.0 {
+        return true;
+    }
+    let at = Vec3::new(spot.x, spot.y, spot.z - 0.05);
+    (0..8).all(|k| {
+        let ang = k as f32 * std::f32::consts::FRAC_PI_4;
+        let end = Vec3::new(at.x + ang.cos() * clearance_m, at.y + ang.sin() * clearance_m, at.z);
+        probe_world_ray(at, end, WORLD_PROBE_FLAGS_MAP).is_none()
+    })
+}
+
+/// Is `pos` under a roof (a ceiling of the map within 8 m above it)?
+pub fn is_indoors(pos: Vec3) -> bool {
+    probe_world_ray(Vec3::new(pos.x, pos.y, pos.z + 0.6), Vec3::new(pos.x, pos.y, pos.z + 8.0), WORLD_PROBE_FLAGS_MAP).is_some()
 }
 
 /// Probes vertically downward at `(x, y)` from `ref_z + 0.50` down to `ref_z - 2.20` against static
@@ -3723,6 +3925,87 @@ pub fn find_model_look_by_outfit(model_idx: u32, want_outfit_id: u32) -> Option<
     default_model_look(model_idx, idx)
 }
 
+/// `OutfitRecord(const key*)` (`0x142778940`): the record of a look whose files are in (0 before);
+/// `+0x3D8` holds the stamp `DressLook` checks. Used by the character swap of `undress-wardrobe`
+/// (`swap/wears.rs`) and by Kerosene's looks module.
+pub const RVA_OUTFIT_RECORD_OF: usize = 0x0277_8940;
+const ENTRY_OUTFIT_RECORD_OF: [u8; 15] = [0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8D, 0x74, 0x24, 0x28, 0x48, 0x89, 0xCA];
+/// `DirectEquipItem(CPed*, const key*, u8 mode, u64 stamp, Delegate* done, Delegate* failed)`
+/// (`0x1419E4E60`): mode 2 puts a whole look on a ped. Returns 0 while the look is not ready.
+pub const RVA_DRESS_LOOK: usize = 0x019E_4E60;
+const ENTRY_DRESS_LOOK: [u8; 18] =
+    [0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0x90, 0x00, 0x00, 0x00, 0x48, 0x8B, 0xB4, 0x24, 0xD8, 0x00, 0x00, 0x00];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DressResult {
+    /// The game took the request; the look goes on over the next frames.
+    Taken,
+    /// The look's files are not in yet, or the game's equip queue is full: ask again.
+    NotYet,
+    /// This game build does not have the routines where expected: never called.
+    Unsupported,
+}
+
+fn entry_matches(addr: usize, sig: &[u8]) -> bool {
+    sig.iter().enumerate().all(|(i, &b)| unsafe { rd::<u8>(addr + i) } == Some(b))
+}
+
+/// Dresses `ped` in the whole look `look12` (a look of any model whose files were asked for onto the
+/// ped's model with `RVA_LOAD_LOOK`). MUST run on the game's main thread (`hook_every_frame_stream`),
+/// like `undress-wardrobe`'s character swap. Both routines' first bytes are checked before any call.
+pub fn dress_ped_in_look(ped: usize, look12: &[u8; 12]) -> DressResult {
+    let b = base();
+    if b == 0
+        || !entry_matches(b + RVA_OUTFIT_RECORD_OF, &ENTRY_OUTFIT_RECORD_OF)
+        || !entry_matches(b + RVA_DRESS_LOOK, &ENTRY_DRESS_LOOK)
+    {
+        return DressResult::Unsupported;
+    }
+    if !is_ped_live(ped) {
+        return DressResult::NotYet;
+    }
+    // The game may keep the key beyond this call: 16 bytes that stay valid (as the other look calls do).
+    let mut look16 = [0u8; 16];
+    look16[..12].copy_from_slice(look12);
+    let kept: &'static [u8; 16] = Box::leak(Box::new(look16));
+    let record_of: unsafe extern "win64" fn(*const u8) -> usize = unsafe { std::mem::transmute(b + RVA_OUTFIT_RECORD_OF) };
+    let dress: unsafe extern "win64" fn(usize, *const u8, u8, u64, *const u8, *const u8) -> u8 =
+        unsafe { std::mem::transmute(b + RVA_DRESS_LOOK) };
+    let record = unsafe { record_of(kept.as_ptr()) };
+    if !is_valid_ptr(record) {
+        return DressResult::NotYet;
+    }
+    let Some(stamp) = (unsafe { rd::<u64>(record + 0x3D8) }) else { return DressResult::NotYet };
+    // Two empty 32-byte delegates (done / failed), as the game's own callers without a callback pass.
+    let blocks = [[0u8; 32]; 2];
+    let taken = unsafe { dress(ped, kept.as_ptr(), 2, stamp, blocks[0].as_ptr(), blocks[1].as_ptr()) };
+    if taken != 0 { DressResult::Taken } else { DressResult::NotYet }
+}
+
+/// The look descriptor of entry `look_idx` in `model_idx`'s look table, or `None` when the table has
+/// no such entry (same entry check as `find_model_look_by_outfit`), so a caller can fall back to look 0.
+pub fn model_look_by_index(model_idx: u32, look_idx: u32) -> Option<[u8; 12]> {
+    let b = base();
+    if b == 0 || (model_idx & NO_MODEL) == NO_MODEL {
+        return None;
+    }
+    let get_entry: unsafe extern "win64" fn(u32, u32) -> usize =
+        unsafe { std::mem::transmute(b + RVA_GET_MODEL_LOOK_ENTRY) };
+    let entry = unsafe { get_entry(model_idx, look_idx) };
+    if !is_valid_ptr(entry) {
+        tracing::info!("intimacy[look]: model_idx={model_idx} has no look #{look_idx}; using its default look");
+        return None;
+    }
+    let look = default_model_look(model_idx, look_idx);
+    tracing::info!(
+        "intimacy[look]: model_idx={model_idx} look #{look_idx} (look={:#010x}/outfit={:#010x}) -> {}",
+        unsafe { rd::<u32>(entry) }.unwrap_or(0),
+        unsafe { rd::<u32>(entry + 4) }.unwrap_or(0),
+        if look.is_some() { "ok" } else { "no descriptor" }
+    );
+    look
+}
+
 /// Builds the 12-byte `CPedCreateParams` look descriptor for `look_idx` on `model_idx` via
 /// `RVA_DEFAULT_LOOK` (`0x145B56080`), returning `None` if the look ID is zero.
 pub fn default_model_look(model_idx: u32, look_idx: u32) -> Option<[u8; 12]> {
@@ -3765,9 +4048,7 @@ pub fn request_load_look_on_stream_thread(model_idx: u32, look12: [u8; 12]) -> (
     look16[..12].copy_from_slice(&look12);
     let kept: &'static mut [u8; 16] = Box::leak(Box::new(look16));
     let out: &'static mut [u8; 0x40] = Box::leak(Box::new([0u8; 0x40]));
-    let load_look: unsafe extern "win64" fn(*mut u8, u32, *mut u8, u8) =
-        unsafe { std::mem::transmute(b + RVA_LOAD_LOOK) };
-    unsafe { load_look(out.as_mut_ptr(), model_idx, kept.as_mut_ptr(), 0x22) };
+    unsafe { load_look_files(b, out.as_mut_ptr(), model_idx, kept.as_mut_ptr(), 0x22) };
     let mut resolved = [0u8; 12];
     resolved.copy_from_slice(&kept[..12]);
     let res_id = u32::from_le_bytes([resolved[0], resolved[1], resolved[2], resolved[3]]);
@@ -3823,10 +4104,139 @@ pub unsafe fn set_ped_prompt_name_hash_locked(ped: usize, label_hash: u32) -> bo
     true
 }
 
+/// The game's ped system (`CPedFactory::CreatePedDirect` hands every new ped to it).
+const RVA_PED_SYSTEM: usize = 0x099A_AD30;
+/// Its update job, and how many runs of it are not finished yet (0: none).
+const PED_SYSTEM_JOB: usize = 0x3960;
+const JOB_OPEN_RUNS: usize = 0x48;
+/// `start the ped system's job` (+0x1daddc0) -> `start a job` (+0x5098940): waits without end while
+/// an earlier run is open.
+pub const RVA_PED_JOB_START: usize = 0x01DA_DDC0;
+pub const ENTRY_PED_JOB_START: &[u8] = &[0x56, 0x48, 0x83, 0xEC, 0x20, 0x80, 0xB9, 0xA4, 0x39, 0x00, 0x00, 0x01];
+/// What follows it (the bytes above are a jump once `hook_ped_job_start` is set).
+const PED_JOB_START_REST: &[u8] = &[0x75, 0x23, 0x48, 0x89, 0xCE, 0x48, 0x8B, 0x89, 0x60, 0x39, 0x00, 0x00];
+pub const RVA_JOB_START: usize = 0x0509_8940;
+pub const ENTRY_JOB_START: &[u8] = &[0x56, 0x48, 0x83, 0xEC, 0x20, 0x8B, 0x41, 0x48, 0x85, 0xC0, 0x75, 0x24];
+
+/// May a ped be created right now? (VISF+ 3.5.1)
+///
+/// Creating one starts the ped system's job, and the game waits there until the run before it is
+/// finished. The mod creates peds while the game's scripts run side by side and holds the natives'
+/// lock meanwhile: if that run was not over, nobody could finish it any more, and after 30 seconds
+/// the game's watchdog ended it (two crashes of 20 December 2026, right after a booking). So it is
+/// asked first, and whoever wants a ped comes back on the next script tick while this is `false`.
+pub fn ped_creation_free() -> bool {
+    static KNOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static WAITED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let b = base();
+    if b == 0 {
+        return false;
+    }
+    if !*KNOWN.get_or_init(|| {
+        let known = check_bytes(b + RVA_PED_JOB_START + ENTRY_PED_JOB_START.len(), PED_JOB_START_REST)
+            && check_bytes(b + RVA_JOB_START, ENTRY_JOB_START);
+        if !known {
+            tracing::warn!("intimacy[spawn]: unexpected code at the ped system's job: people are created without looking at it");
+        }
+        known
+    }) {
+        return true;
+    }
+    let open_runs = || job_open_runs(unsafe { rd::<usize>(b + RVA_PED_SYSTEM) }?);
+    let free = free_within(std::time::Duration::from_millis(2), open_runs);
+    if !free {
+        let n = WAITED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if n < 5 || n % 200 == 0 {
+            tracing::info!("intimacy[spawn]: the game is still busy with its people, she is created a moment later (x{})", n + 1);
+        }
+    }
+    free
+}
+
+fn job_open_runs(system: usize) -> Option<u32> {
+    if !is_valid_ptr(system) {
+        return None;
+    }
+    let job = unsafe { rd::<usize>(system + PED_SYSTEM_JOB) }.filter(|&p| is_valid_ptr(p))?;
+    unsafe { rd::<u32>(job + JOB_OPEN_RUNS) }
+}
+
+pub static ORIG_PED_JOB_START: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+thread_local! {
+    /// This thread is inside `spawn_world_ped_stock_locked`.
+    static CREATING_PED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `start the ped system's job` (VISF+ 3.6.4).
+///
+/// `ped_creation_free` is asked before a ped is created, but the game can start the job again
+/// while the ped is being made (freezes of 20 December 2026, 17:36 and 18:33). Then the wait
+/// in here would never end. So while the mod creates a ped and an earlier run stays open, this
+/// start is left out: the job stays marked as due (+0x39a4), and the game's own start of the
+/// next frame (+0x21f21c0) runs it. Every other call goes on unchanged.
+pub extern "win64" fn hook_ped_job_start(system: usize) {
+    static LEFT_OUT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    if CREATING_PED.get() && !free_within(std::time::Duration::from_millis(5), || job_open_runs(system)) {
+        let n = LEFT_OUT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if n < 5 || n % 200 == 0 {
+            tracing::info!("intimacy[spawn]: the game began with its people while one was created: not waited for (x{})", n + 1);
+        }
+        return;
+    }
+    let orig = ORIG_PED_JOB_START.load(std::sync::atomic::Ordering::Acquire);
+    if orig != 0 {
+        let orig: extern "win64" fn(usize) = unsafe { std::mem::transmute(orig) };
+        orig(system);
+    }
+}
+
+/// Pure: does the number of open runs go to zero within `limit`? (Nothing there to ask: `true`.)
+fn free_within(limit: std::time::Duration, mut open_runs: impl FnMut() -> Option<u32>) -> bool {
+    let start = std::time::Instant::now();
+    loop {
+        if open_runs().unwrap_or(0) == 0 {
+            return true;
+        }
+        if start.elapsed() >= limit {
+            return false;
+        }
+        std::thread::yield_now();
+    }
+}
+
+/// Dresses a guest after the asynchronous spawn, using the same DRESS wrapper as the
+/// character wardrobe. The caller has verified that the guest's look is loaded.
+pub(crate) unsafe fn dress_spawned_ped_locked(ped: usize, look: &[u8; 12]) -> bool {
+    let b = base();
+    if b == 0 || !is_ped_live(ped) || local_player_ped() == Some(ped) {
+        return false;
+    }
+    const OUTFIT_RECORD_OF: usize = 0x0277_8940;
+    const DRESS: usize = 0x019E_4E60;
+    let record_of: unsafe extern "C" fn(*const u8) -> usize =
+        unsafe { std::mem::transmute(b + OUTFIT_RECORD_OF) };
+    let dress: unsafe extern "C" fn(usize, *const u8, u8, u64, *mut u8, *mut u8) -> u8 =
+        unsafe { std::mem::transmute(b + DRESS) };
+    #[repr(C, align(16))]
+    struct DressInput {
+        look: [u8; 12],
+        padding: [u8; 4],
+        scratch: [[u8; 32]; 2],
+    }
+    let mut args = DressInput { look: *look, padding: [0; 4], scratch: [[0; 32]; 2] };
+    let record = unsafe { record_of(args.look.as_ptr()) };
+    if !is_valid_ptr(record) { return false }
+    let Some(token) = (unsafe { rd::<u64>(record + 0x3D8) }) else { return false };
+    let [first, second] = &mut args.scratch;
+    unsafe { dress(ped, args.look.as_ptr(), 2, token, first.as_mut_ptr(), second.as_mut_ptr()) != 0 }
+}
+
 /// Spawns a live world-space `CPed*` via `CPedCreateParams::Init` (`0x1409AC2E0`) ->
 /// `CPedFactory::CreatePedDirect` (`0x143B6A750`, `[params+8] = 0x22`, optional explicit 12-byte look descriptor
 /// in `[params+0x54..0x60]` or stock default look if `None`) -> `CPed::PostSpawnInit(ped, 0, 0)` (`0x14128AC60`).
-/// 100% TLS-free; call on script thread under `RVA_NATIVES_LOCK`.
+/// 100% TLS-free; call on script thread under `RVA_NATIVES_LOCK`, right after `ped_creation_free()`
+/// said yes (without it the game can wait here for ever).
 pub unsafe fn spawn_world_ped_stock_locked(
     model_idx: u32,
     pos: Vec3,
@@ -3866,7 +4276,9 @@ pub unsafe fn spawn_world_ped_stock_locked(
         *p.add(0x6D) = 1;
         *p.add(0x73) = 1;
 
+        CREATING_PED.set(true);
         let ped = create_fn(p);
+        CREATING_PED.set(false);
         if !is_valid_ptr(ped) || !is_ped_live(ped) {
             return None;
         }
@@ -4006,7 +4418,7 @@ pub unsafe fn set_ped_as_group_member_locked(ped: usize, group: &GroupId16) -> b
 /// Must run on script thread under `RVA_NATIVES_LOCK`.
 pub unsafe fn set_ped_never_leaves_group_locked(ped: usize, group: &GroupId16, toggle: bool) -> bool {
     let b = base();
-    if b == 0 || !is_ped_live(ped) || !group.is_valid() {
+    if b == 0 || !unsafe { is_ped_in_group_of_locked(ped, group, false) } {
         return false;
     }
     let Some(ped_ref) = (unsafe { entity_to_ref16_locked(ped) }) else {
@@ -6084,6 +6496,65 @@ mod tests {
     use windows_sys::Win32::System::Memory::{
         MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READWRITE, PAGE_NOACCESS, VirtualAlloc, VirtualProtect,
     };
+
+    #[test]
+    fn a_ped_waits_for_the_run_before_but_never_for_long() {
+        let ms = std::time::Duration::from_millis;
+        assert!(free_within(ms(0), || Some(0)));
+        assert!(free_within(ms(0), || None), "nothing there to ask");
+        let mut left = 4;
+        assert!(free_within(ms(500), || {
+            left -= 1;
+            Some(left)
+        }));
+        let start = std::time::Instant::now();
+        assert!(!free_within(ms(2), || Some(1)), "still open: later");
+        // (The waiting thread marks itself in the upper bit.)
+        assert!(!free_within(ms(2), || Some(0x8000_0001)));
+        assert!(start.elapsed() < ms(200));
+    }
+
+    /// The freeze of 3.5.0 to 3.6.3: the job is started by somebody else while a ped is created.
+    #[test]
+    fn a_job_that_is_still_open_never_stops_the_creation_of_a_ped() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static STARTED: AtomicUsize = AtomicUsize::new(0);
+        extern "win64" fn started(_system: usize) {
+            STARTED.fetch_add(1, Ordering::Relaxed);
+        }
+        let mut job = vec![0u64; 0x20];
+        let mut system = vec![0u64; 0x800];
+        system[PED_SYSTEM_JOB / 8] = job.as_ptr() as u64;
+        let at = system.as_ptr() as usize;
+        ORIG_PED_JOB_START.store(started as *const () as usize, Ordering::Release);
+
+        hook_ped_job_start(at);
+        assert_eq!(STARTED.load(Ordering::Relaxed), 1, "nothing open: as ever");
+        unsafe { std::ptr::write_volatile(&mut job[JOB_OPEN_RUNS / 8], 1) };
+        assert_eq!(job_open_runs(at), Some(1));
+        hook_ped_job_start(at);
+        assert_eq!(STARTED.load(Ordering::Relaxed), 2, "the game's own calls wait as before");
+        CREATING_PED.set(true);
+        hook_ped_job_start(at);
+        assert_eq!(STARTED.load(Ordering::Relaxed), 2, "left out instead of waiting for ever");
+        unsafe { std::ptr::write_volatile(&mut job[JOB_OPEN_RUNS / 8], 0) };
+        hook_ped_job_start(at);
+        assert_eq!(STARTED.load(Ordering::Relaxed), 3, "the run ended in time: started");
+        CREATING_PED.set(false);
+        ORIG_PED_JOB_START.store(0, Ordering::Release);
+    }
+
+    #[test]
+    fn a_look_is_asked_for_as_the_game_does() {
+        let mut out = [0xEEu8; 0x40];
+        let look: Vec<u8> = (1..=16).collect();
+        look_request_head(&mut out, 0x0102_0304, &look, 0x22);
+        assert_eq!(out[..2], [0, 0], "no handle yet");
+        assert_eq!(out[4..8], [4, 3, 2, 1]);
+        assert_eq!(out[8..20], look[..12]);
+        assert_eq!(out[0x14..0x17], [0, 0x22, 0]);
+        assert_eq!(std::mem::align_of::<Look16>(), 16, "the game reads it with aligned moves");
+    }
 
     #[test]
     fn detects_all_supported_external_detour_shapes_and_rejects_garbage() {

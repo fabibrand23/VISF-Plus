@@ -20,7 +20,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use crate::furniture::{BackPlaneProfile, CarSceneConstraint};
-use crate::math::{Quat, Vec3, joaat32, pack_world_pos};
+use crate::math::{Quat, Vec3, joaat32, pack_world_pos, unpack_world_pos};
 use crate::pack::{ActorClip, ContactMode, OralRole};
 use crate::rva::{
     ENT_FWD_OFF, ENT_POS_OFF, ENT_RIGHT_OFF, ENT_UP_OFF, RVA_COMPUTE_BONE_OBJ, RVA_SMH_COMPUTE_BBOX,
@@ -88,12 +88,17 @@ static ACTOR_SKEL: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)]
 static ACTOR_HEAD_IDX: [AtomicI32; 2] = [AtomicI32::new(-1), AtomicI32::new(-1)];
 static ACTOR_PELVIS_IDX: [AtomicI32; 2] = [AtomicI32::new(-1), AtomicI32::new(-1)];
 const MAX_GROOMS_PER_ACTOR: usize = 32;
-static ACTIVE_GROOMS: [[AtomicUsize; MAX_GROOMS_PER_ACTOR]; 2] = [
-    [const { AtomicUsize::new(0) }; MAX_GROOMS_PER_ACTOR],
-    [const { AtomicUsize::new(0) }; MAX_GROOMS_PER_ACTOR],
-];
-static RESET_GROOMS: [AtomicUsize; MAX_GROOMS_PER_ACTOR * 2] =
-    [const { AtomicUsize::new(0) }; MAX_GROOMS_PER_ACTOR * 2];
+/// Whose strand hair the hair hooks look after: the two scene actors (0, 1) and, since VISF+
+/// 2.4.0, the extra girls in their solo slots (2 + slot). Before that an extra girl's strand
+/// hair (Lucia's twin with her own hairstyle) stayed where it was while she stood: lying down,
+/// it floated above her.
+const GROOM_OWNERS: usize = 2 + POSE_SLOTS;
+static ACTIVE_GROOMS: [[AtomicUsize; MAX_GROOMS_PER_ACTOR]; GROOM_OWNERS] =
+    [const { [const { AtomicUsize::new(0) }; MAX_GROOMS_PER_ACTOR] }; GROOM_OWNERS];
+static RESET_GROOMS: [AtomicUsize; MAX_GROOMS_PER_ACTOR * GROOM_OWNERS] =
+    [const { AtomicUsize::new(0) }; MAX_GROOMS_PER_ACTOR * GROOM_OWNERS];
+/// `SKEL_Head`'s bone index in each solo girl's skeleton (-1 = unknown).
+static SOLO_HEAD_IDX: [AtomicI32; POSE_SLOTS] = [const { AtomicI32::new(-1) }; POSE_SLOTS];
 static ORAL_MOUTH_OPEN_BITS: AtomicU32 = AtomicU32::new(0);
 static ORAL_MOUTH_TARGET_W: [AtomicU32; 3] = [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)];
 static ORAL_MOUTH_TARGET_VALID: AtomicBool = AtomicBool::new(false);
@@ -141,13 +146,13 @@ static SURFACE_CLEARANCE_LOG_BUDGET: AtomicU64 = AtomicU64::new(0);
 static POSE_HITS: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 static UPDATE_HITS: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 static UNREMAPPED_PARENTS: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
-static SMH_HITS: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
-static SMH_MISMATCHES: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
-static SMH_LOG_BUDGET: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
-static SMH_SIM_SUPPRESSED: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
-static SMH_SIM_WAS_ON: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
-static SMH_COL_CLEARED: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
-static SMH_SIM_LOG_BUDGET: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+static SMH_HITS: [AtomicU64; GROOM_OWNERS] = [const { AtomicU64::new(0) }; GROOM_OWNERS];
+static SMH_MISMATCHES: [AtomicU64; GROOM_OWNERS] = [const { AtomicU64::new(0) }; GROOM_OWNERS];
+static SMH_LOG_BUDGET: [AtomicU64; GROOM_OWNERS] = [const { AtomicU64::new(0) }; GROOM_OWNERS];
+static SMH_SIM_SUPPRESSED: [AtomicU64; GROOM_OWNERS] = [const { AtomicU64::new(0) }; GROOM_OWNERS];
+static SMH_SIM_WAS_ON: [AtomicU64; GROOM_OWNERS] = [const { AtomicU64::new(0) }; GROOM_OWNERS];
+static SMH_COL_CLEARED: [AtomicU64; GROOM_OWNERS] = [const { AtomicU64::new(0) }; GROOM_OWNERS];
+static SMH_SIM_LOG_BUDGET: [AtomicU64; GROOM_OWNERS] = [const { AtomicU64::new(0) }; GROOM_OWNERS];
 static SMH_SIM_RESETS: AtomicU64 = AtomicU64::new(0);
 static SECMO_SUPPRESSED: AtomicU64 = AtomicU64::new(0);
 static EXPR_HITS: AtomicU64 = AtomicU64::new(0);
@@ -155,7 +160,7 @@ static EXPR_DOF_MATCHES: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)]
 static BLEND_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 fn track_active_groom(actor_idx: usize, groom: usize) {
-    if groom == 0 || actor_idx >= 2 {
+    if groom == 0 || actor_idx >= GROOM_OWNERS {
         return;
     }
     let table = &ACTIVE_GROOMS[actor_idx];
@@ -184,7 +189,7 @@ fn find_active_groom_actor(groom: usize) -> Option<usize> {
     if groom == 0 {
         return None;
     }
-    for actor_idx in 0..2 {
+    for actor_idx in 0..GROOM_OWNERS {
         if ACTIVE_GROOMS[actor_idx]
             .iter()
             .any(|s| s.load(Ordering::Acquire) == groom)
@@ -196,7 +201,7 @@ fn find_active_groom_actor(groom: usize) -> Option<usize> {
 }
 
 fn active_groom_count(actor_idx: usize) -> usize {
-    if actor_idx >= 2 {
+    if actor_idx >= GROOM_OWNERS {
         return 0;
     }
     ACTIVE_GROOMS[actor_idx]
@@ -206,7 +211,7 @@ fn active_groom_count(actor_idx: usize) -> usize {
 }
 
 fn arm_post_exit_groom_resets() {
-    for table in &ACTIVE_GROOMS {
+    for table in &ACTIVE_GROOMS[..2 + SOLO_SLOTS] {
         for src in table {
             let g = src.swap(0, Ordering::AcqRel);
             if g == 0 {
@@ -222,6 +227,23 @@ fn arm_post_exit_groom_resets() {
                 {
                     break;
                 }
+            }
+        }
+    }
+}
+
+/// One owner's grooms (an extra girl whose solo slot ends) go to the reset list: their hair
+/// simulation starts again cleanly.
+fn arm_groom_resets_of(owner: usize) {
+    let Some(table) = ACTIVE_GROOMS.get(owner) else { return };
+    for src in table {
+        let g = src.swap(0, Ordering::AcqRel);
+        if g == 0 || RESET_GROOMS.iter().any(|s| s.load(Ordering::Acquire) == g) {
+            continue;
+        }
+        for dst in &RESET_GROOMS {
+            if dst.compare_exchange(0, g, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+                break;
             }
         }
     }
@@ -244,7 +266,7 @@ fn take_reset_groom(groom: usize) -> bool {
 }
 
 fn clear_groom_tables() {
-    for table in &ACTIVE_GROOMS {
+    for table in &ACTIVE_GROOMS[..2 + SOLO_SLOTS] {
         for s in table {
             s.store(0, Ordering::Release);
         }
@@ -1504,10 +1526,14 @@ pub fn live_external_scales() -> (f32, f32, f32, f32, f32, f32) {
     )
 }
 
+pub fn stepped_bend(current: f32, delta: f32) -> f32 {
+    (current + delta).clamp(-35.0, 45.0)
+}
+
 /// Adjusts the live erection bend angle (`-35..+45` deg around `+Z`) on Jason's `MH_C_PenisBase`.
 pub fn adjust_penis_bend(delta_deg: f32) -> f32 {
     let Ok(mut st) = DRIVER.lock() else { return 0.0 };
-    st.penis_bend_deg = (st.penis_bend_deg + delta_deg).clamp(-35.0, 45.0);
+    st.penis_bend_deg = stepped_bend(st.penis_bend_deg, delta_deg);
     st.penis_bend_deg
 }
 
@@ -1619,7 +1645,7 @@ fn resolve_tracks(skel: usize, clip: &ActorClip) -> Vec<ResolvedBone> {
 /// Lifting the stage smoothly whenever `lowest_root_z < -0.76 m` keeps lying bodies resting cleanly
 /// ON TOP of the physical floor/bed surface (`~20 cm` pelvis center clearance), while leaving
 /// standing, kneeling, and doggystyle poses (`>= -0.76 m`) at `0.0 m` lift so feet/knees stay planted.
-fn compute_stage_floor_lift_z(actor_clips: &[ActorClip]) -> f32 {
+pub(crate) fn compute_stage_floor_lift_z(actor_clips: &[ActorClip]) -> f32 {
     const FLOOR_CLEARANCE_THRESHOLD_Z: f32 = -0.76;
     const MAX_FLOOR_LIFT_Z: f32 = 0.24;
     let h_root = joaat32("SKEL_ROOT");
@@ -2139,50 +2165,22 @@ pub fn nudge_scene(dxyz_world: Vec3, dyaw: f32, reset: bool) -> Option<(Vec3, f3
         st.scene_offset = Vec3::ZERO;
         st.scene_yaw_offset = 0.0;
     } else {
-        // Respect world walls & solid furniture when sliding the scene horizontally (`RB + Stick` / Numpad):
-        // probe at waist/hip height with a small clearance margin, falling back to axis-sliding on contact.
-        let mut step_xy = Vec3::new(dxyz_world.x, dxyz_world.y, 0.0);
-        if step_xy.x != 0.0 || step_xy.y != 0.0 {
-            let probe_z = st.anchor.z + st.stage_lift_z - 0.25;
-            let cur_xy = Vec3::new(st.anchor.x, st.anchor.y, probe_z);
-            let blocked = |dx: f32, dy: f32| -> bool {
-                let len = (dx * dx + dy * dy).sqrt();
-                if len < 1e-4 {
-                    return false;
-                }
-                let margin = 0.35;
-                let ex = cur_xy.x + dx + (dx / len) * margin;
-                let ey = cur_xy.y + dy + (dy / len) * margin;
-                crate::rva::probe_world_ray(
-                    cur_xy,
-                    Vec3::new(ex, ey, probe_z),
-                    crate::rva::WORLD_PROBE_FLAGS_MAP_AND_PROPS,
-                )
-                .is_some()
-            };
-            if blocked(step_xy.x, step_xy.y) {
-                let can_x = step_xy.x != 0.0 && !blocked(step_xy.x, 0.0);
-                let can_y = step_xy.y != 0.0 && !blocked(0.0, step_xy.y);
-                step_xy = Vec3::new(
-                    if can_x { step_xy.x } else { 0.0 },
-                    if can_y { step_xy.y } else { 0.0 },
-                    0.0,
-                );
-            }
-        }
-        let next = st.scene_offset.add(Vec3::new(step_xy.x, step_xy.y, dxyz_world.z));
-        st.scene_offset = Vec3::new(
-            next.x.clamp(-4.0, 4.0),
-            next.y.clamp(-4.0, 4.0),
-            // Floor guard: never let manual nudge push actors underground below `-0.20 m`.
-            next.z.clamp(-0.20, 2.5),
-        );
+        // VISF Teleport Edition: no limits when moving the scene (`RB + Stick` / Numpad / KB move):
+        // no wall check, no +-4 m box, no floor guard. The player moves it as far as they like.
+        st.scene_offset = nudged_offset(st.scene_offset, dxyz_world);
         let pi = std::f32::consts::PI;
         st.scene_yaw_offset = (st.scene_yaw_offset + dyaw + pi).rem_euclid(2.0 * pi) - pi;
     }
     st.anchor = st.base_anchor.add(st.scene_offset);
     st.anchor_yaw = st.base_anchor_yaw + st.scene_yaw_offset;
     Some((st.anchor, st.anchor_yaw, st.scene_offset, st.scene_yaw_offset))
+}
+
+/// Pure: the scene offset after a nudge step. Unlimited in every direction; a step that is not a
+/// finite number (a broken input) is ignored.
+pub fn nudged_offset(offset: Vec3, step: Vec3) -> Vec3 {
+    let next = offset.add(step);
+    if next.x.is_finite() && next.y.is_finite() && next.z.is_finite() { next } else { offset }
 }
 
 /// Returns the current live scene anchor `(world_pos, yaw_rad)` including any user positioning offset.
@@ -2292,6 +2290,7 @@ pub fn clear() {
     ORAL_MOUTH_OPEN_BITS.store(0, Ordering::Release);
     ORAL_MOUTH_TARGET_VALID.store(false, Ordering::Release);
     ORAL_VAGINA_TARGET_VALID.store(false, Ordering::Release);
+    set_smoke(false, 0.0);
     VAGINAL_TARGET_VALID.store(false, Ordering::Release);
     ACTOR_TORSO_VALID[0].store(false, Ordering::Release);
     ACTOR_TORSO_VALID[1].store(false, Ordering::Release);
@@ -2378,7 +2377,7 @@ fn frame_cursor(time_secs: f32, fps: f32, frame_count: u32, looping: bool) -> (u
     let f = if looping {
         (time_secs * fps).rem_euclid(fc as f32)
     } else {
-        (time_secs * fps).clamp(0.0, (fc - 1) as f32)
+        crate::math::clamp_lenient(time_secs * fps, 0.0, (fc - 1) as f32)
     };
     let f0 = (f.floor() as usize) % fc;
     let f1 = if looping { (f0 + 1) % fc } else { (f0 + 1).min(fc - 1) };
@@ -2890,7 +2889,16 @@ unsafe fn rebuild_skeleton_with_physics(skel: usize, idx: usize) {
     let part0 = unsafe { rd::<i32>(skel + 0x1D0) }.unwrap_or(0);
     let total = unsafe { rd::<i32>(skel + 0x1D4) }.unwrap_or(0);
     let split = part0.clamp(0, total);
-    let u0 = unsafe { rebuild_object_matrices_range(skel, 0, split) };
+    let mut u0 = unsafe { rebuild_object_matrices_range(skel, 0, split) };
+    // "420": while Jason takes a drag, his right arm brings the joint to his mouth. The arm's
+    // local pose is changed and the body bones are rebuilt once more.
+    let smoking = idx == 0 && SMOKE_ON.load(Ordering::Relaxed);
+    if smoking {
+        let w = f32::from_bits(SMOKE_WEIGHT_BITS.load(Ordering::Relaxed));
+        if w > 0.001 && unsafe { smoke_arm_ik(skel, w) } {
+            unsafe { rebuild_object_matrices_range(skel, 0, split) };
+        }
+    }
     if let Ok(mut st) = DRIVER.lock() {
         if matches!(st.car_constraint, Some(CarSceneConstraint::Cabin(_))) {
             unsafe { apply_cabin_headroom_tuck(skel, idx, &mut st, split) };
@@ -2917,7 +2925,10 @@ unsafe fn rebuild_skeleton_with_physics(skel: usize, idx: usize) {
             if BREAST_PHYSICS_ENABLED.load(Ordering::Relaxed)
                 || BUTT_PHYSICS_ENABLED.load(Ordering::Relaxed)
             {
-                unsafe { apply_breast_physics(skel, &mut st) };
+                if let Some(first) = unsafe { apply_breast_physics(skel, &mut st) } {
+                    // Rebuild descendants in parent order before the separate drawable partition.
+                    u0 += unsafe { rebuild_object_matrices_range(skel, first, split) };
+                }
                 unsafe { apply_butt_physics(skel, &mut st) };
             }
         } else if idx == 0 && ORAL_VAGINA_TARGET_VALID.load(Ordering::Acquire) {
@@ -2943,6 +2954,9 @@ unsafe fn rebuild_skeleton_with_physics(skel: usize, idx: usize) {
                 unsafe { apply_foreplay_penis_tuck(skel, &st) };
             }
         }
+    }
+    if smoking {
+        unsafe { publish_smoke_pose(skel) };
     }
 }
 
@@ -3114,8 +3128,8 @@ unsafe fn apply_pose_to_skeleton(skel: usize, st: &DriverState, actor_idx: usize
         // Cleanly collapse the POV actor's own head/jaw/teeth/tongue/hair to 0.001 scale while
         // preserving SKEL_Head's exact joint pivot and keeping torso/abs/arms/pelvis 100% visible!
         let pov_hide_head = rb.bone_hash == SKEL_HEAD_TAG
-            && ((actor_idx == 0 && crate::camera::is_actor0_pov_active())
-                || (actor_idx == 1 && crate::camera::is_actor1_pov_active()));
+            && actor_idx == 0
+            && crate::camera::is_actor0_pov_active();
         // Keep the live (morphed) bone scale from the user's body preset (except SKEL_ROOT & POV head hide).
         let s_out = if pov_hide_head {
             Vec3::new(0.001, 0.001, 0.001)
@@ -3178,7 +3192,16 @@ unsafe fn apply_pose_to_skeleton(skel: usize, st: &DriverState, actor_idx: usize
     // Apply male erection pose directly onto attached drawable `MH_C_PenisBase..Tip` part bones:
     // right after `0x144DA5740` fills `[pose_buf + slot*0x30]` with `bodygenitalsgen_mr1`'s fresh
     // bind pose, rotate each shaft bone around sagittal `+Z` and apply length/girth scale.
-    if from_fresh_pose && actor_idx == 0 && ERECT_ENABLED.load(Ordering::Relaxed) && !actor.penis_bones.is_empty() {
+    if from_fresh_pose && actor_idx == 0 {
+        unsafe { apply_male_rig(actor, st.stage_penis_bend_deg + st.penis_bend_deg,
+            pose_buf, remap_base, total_bones, active_slots, true) };
+    }
+}
+
+// Both drivers use the same stage angle. Only the player scene publishes its live scale probe.
+unsafe fn apply_male_rig(actor: &ActorPoseSlot, bend: f32, pose_buf: usize, remap_base: usize,
+    total_bones: i32, active_slots: i32, publish: bool) {
+    if ERECT_ENABLED.load(Ordering::Relaxed) && !actor.penis_bones.is_empty() {
         let z_axis = Vec3::new(0.0, 0.0, 1.0);
         for (pi, pb) in actor.penis_bones.iter().enumerate() {
             if pb.bone_idx < 0 || pb.bone_idx >= total_bones {
@@ -3192,11 +3215,11 @@ unsafe fn apply_pose_to_skeleton(skel: usize, st: &DriverState, actor_idx: usize
             let q_cur_raw = unsafe { rd::<[f32; 4]>(dst) }.unwrap_or([0.0, 0.0, 0.0, 1.0]);
             let s_cur_raw = unsafe { rd::<[f32; 4]>(dst + 0x20) }.unwrap_or([1.0, 1.0, 1.0, 0.0]);
             let q_cur = Quat::new(q_cur_raw[0], q_cur_raw[1], q_cur_raw[2], q_cur_raw[3]).normalize();
-            let total_bend = (st.stage_penis_bend_deg + st.penis_bend_deg).clamp(-45.0, 55.0);
+            let total_bend = bend.clamp(-45.0, 55.0);
             let deg = pb.lift_deg + if pb.takes_bend { total_bend } else { 0.0 };
             let q_erect = q_cur.mul(Quat::from_axis_angle(z_axis, deg.to_radians())).normalize();
             let written_sx = s_cur_raw[0] * pb.scale[0];
-            if pi == 0 && written_sx.is_finite() && written_sx > 0.25 {
+            if publish && pi == 0 && written_sx.is_finite() && written_sx > 0.25 {
                 LAST_WRITTEN_PENIS_SX_BITS.store(written_sx.to_bits(), Ordering::Release);
             }
             unsafe {
@@ -3212,7 +3235,7 @@ unsafe fn apply_pose_to_skeleton(skel: usize, st: &DriverState, actor_idx: usize
                 );
             }
         }
-    } else if from_fresh_pose && actor_idx == 0 {
+    } else if publish {
         LAST_WRITTEN_PENIS_SX_BITS.store(1.0f32.to_bits(), Ordering::Release);
     }
 }
@@ -3328,7 +3351,23 @@ pub extern "system" fn hook_expr_process_all(
                 if hits > 0 {
                     EXPR_DOF_MATCHES[1].fetch_add(hits as u64, Ordering::Relaxed);
                 }
+            } else if let Some(slot) = solo_slot_of(skel) {
+                // An extra girl next to the scene: the face of a woman who moans (VISF+ 2.4.0).
+                let _ = unsafe { crate::face::inject_solo_facial_dofs(frame_proxy, slot, crate::now_ms()) };
             }
+        }
+    } else {
+        if has_pairs() && is_valid_ptr(frame_proxy) {
+            let skel = unsafe { rd::<usize>(frame_proxy + 0x08) }.unwrap_or(0);
+            if let Some(slot) = solo_slot_of(skel).filter(|&i| i >= SOLO_SLOTS) {
+                let _ = unsafe { crate::face::inject_solo_facial_dofs(frame_proxy, slot, crate::now_ms()) };
+            }
+        }
+        // Outside scenes: the booked woman's mouth moves while she says a line (chatter, greeting,
+        // the line after sex). One atomic load when nobody speaks.
+        let talker = crate::face::talk_skel();
+        if talker != 0 && is_valid_ptr(frame_proxy) && unsafe { rd::<usize>(frame_proxy + 0x08) } == Some(talker) {
+            let _ = unsafe { crate::face::inject_talk_dofs(frame_proxy, crate::now_ms()) };
         }
     }
 
@@ -3773,25 +3812,25 @@ fn actor_morph_offset_world(actor_idx: usize) -> Vec3 {
 
 /// Real-time 3D coupled spring-damper breast physics for actor 1 (`SEC_L/R_Full_Breast` + `SEC_L/R_Mid_Breast`).
 /// Runs immediately after `rebuild_object_matrices_exact` so it reads live posed `obj[BM_L/R_Breast]`
-/// orientation/position, integrates inertial thrust acceleration + posture gravity delta once per frame,
-/// and updates both local `pose_buf` and `obj_base` for the 4 `SEC_*_Breast` bones.
-unsafe fn apply_breast_physics(skel: usize, st: &mut DriverState) {
+/// orientation and integrates acceleration and gravity once per frame.
+/// Writes the local poses. The caller rebuilds their descendants before the clothing bones.
+unsafe fn apply_breast_physics(skel: usize, st: &mut DriverState) -> Option<i32> {
     if !BREAST_PHYSICS_ENABLED.load(Ordering::Relaxed) {
-        return;
+        return None;
     }
     let breast_rig = match st.actors[1].as_ref() {
         Some(a) if a.skel == skel => a.breast_rig,
-        _ => return,
+        _ => return None,
     };
     let (Some(pose_buf), Some(total_bones), Some(active_slots)) = (
         unsafe { rd::<usize>(skel) },
         unsafe { rd::<i32>(skel + 0x1D4) },
         unsafe { rd::<i32>(skel + 0x1D8) },
     ) else {
-        return;
+        return None;
     };
     if !is_valid_ptr(pose_buf) || total_bones <= 0 || active_slots <= 0 {
-        return;
+        return None;
     }
 
     let n = active_slots as usize;
@@ -3813,6 +3852,7 @@ unsafe fn apply_breast_physics(skel: usize, st: &mut DriverState) {
         .and_then(|g| g[1].as_mut().filter(|a| a.skel == skel))
         .map(|a| &mut a.bones);
 
+    let mut first_changed = None::<i32>;
     for side_idx in 0..2 {
         let Some(rig) = breast_rig[side_idx] else { continue };
         if rig.bm_idx < 0
@@ -3840,10 +3880,8 @@ unsafe fn apply_breast_physics(skel: usize, st: &mut DriverState) {
         let bm_ptr = obj_base + (bm_slot as usize) * 0x30;
         let bq_r = unsafe { rd::<[f32; 4]>(bm_ptr) }.unwrap_or([0.0, 0.0, 0.0, 1.0]);
         let bt_r = unsafe { rd::<[f32; 4]>(bm_ptr + 0x10) }.unwrap_or([0.0; 4]);
-        let bs_r = unsafe { rd::<[f32; 4]>(bm_ptr + 0x20) }.unwrap_or([1.0, 1.0, 1.0, 0.0]);
         let q_bm = Quat::new(bq_r[0], bq_r[1], bq_r[2], bq_r[3]).normalize();
         let t_bm = Vec3::new(bt_r[0], bt_r[1], bt_r[2]);
-        let s_bm = Vec3::new(bs_r[0], bs_r[1], bs_r[2]);
         if !t_bm.x.is_finite() || !t_bm.y.is_finite() || !t_bm.z.is_finite() {
             continue;
         }
@@ -3894,11 +3932,8 @@ unsafe fn apply_breast_physics(skel: usize, st: &mut DriverState) {
                               rot_x_gain: f32,
                               max_rot_z: f32,
                               max_rot_x: f32,
-                              t_gain: f32,
-                              pq: Quat,
-                              pt: Vec3,
-                              ps: Vec3|
-         -> (Quat, Vec3, Vec3) {
+                              t_gain: f32| {
+            first_changed = Some(first_changed.map_or(def.bone_idx, |first| first.min(def.bone_idx)));
             let pitch_z = (-d.x * rot_z_gain).clamp(-max_rot_z, max_rot_z);
             let yaw_x = (d.z * rot_x_gain).clamp(-max_rot_x, max_rot_x);
             let q_delta = Quat::from_axis_angle(axis_z, pitch_z)
@@ -3920,47 +3955,12 @@ unsafe fn apply_breast_physics(skel: usize, st: &mut DriverState) {
                 std::ptr::write_unaligned((local_ptr + 0x10) as *mut [f32; 4], [lt.x, lt.y, lt.z, t_w]);
                 std::ptr::write_unaligned((local_ptr + 0x20) as *mut [f32; 4], [ls.x, ls.y, ls.z, s_w]);
             }
-
-            let oq = pq.mul(lq).normalize();
-            let scaled_lt = Vec3::new(ps.x * lt.x, ps.y * lt.y, ps.z * lt.z);
-            let ot = pt.add(pq.rotate_vec(scaled_lt));
-            let os = Vec3::new(ps.x * ls.x, ps.y * ls.y, ps.z * ls.z);
-            let dst = obj_base + slot * 0x30;
-            unsafe {
-                std::ptr::write_unaligned(dst as *mut [f32; 4], [oq.x, oq.y, oq.z, oq.w]);
-                std::ptr::write_unaligned((dst + 0x10) as *mut [f32; 4], [ot.x, ot.y, ot.z, 0.0]);
-                std::ptr::write_unaligned((dst + 0x20) as *mut [f32; 4], [os.x, os.y, os.z, 0.0]);
-            }
-            (oq, ot, os)
         };
 
-        let (fq, ft, fs) = write_bone(
-            rig.full,
-            full_slot as usize,
-            df,
-            16.0,
-            14.0,
-            0.34, // ~19.5 deg max pitch
-            0.28, // ~16.0 deg max sway
-            0.45,
-            q_bm,
-            t_bm,
-            s_bm,
-        );
-        let _ = write_bone(
-            rig.mid,
-            mid_slot as usize,
-            dm,
-            14.0,
-            12.0,
-            0.24, // ~13.8 deg max secondary ripple
-            0.20,
-            0.35,
-            fq,
-            ft,
-            fs,
-        );
+        write_bone(rig.full, full_slot as usize, df, 16.0, 14.0, 0.34, 0.28, 0.45);
+        write_bone(rig.mid, mid_slot as usize, dm, 14.0, 12.0, 0.24, 0.20, 0.35);
     }
+    first_changed
 }
 
 /// Real-time 3D spring-damper booty jiggle physics for actor 1 (`MH_L_Butt`, `MH_R_Butt`, plus
@@ -7072,7 +7072,12 @@ pub extern "system" fn hook_pose_update(skel: usize, frame_data: usize, map: usi
                 unsafe { apply_pose_to_skeleton(skel, &st, idx, true) };
             }
             unsafe { rebuild_skeleton_with_physics(skel, idx) };
+            return;
         }
+    }
+    // An extra girl next to the scene (VISF+): her own one-actor loop.
+    if let Some(slot) = solo_slot_of(skel) {
+        unsafe { drive_solo(skel, slot, true) };
     }
 }
 
@@ -7091,11 +7096,767 @@ pub extern "C" fn hook_skel_update(skel: usize) {
             return;
         }
     }
+    if let Some(slot) = solo_slot_of(skel) {
+        if unsafe { drive_solo(skel, slot, false) } {
+            return;
+        }
+    }
 
     let orig_addr = ORIG_SKEL_UPDATE.load(Ordering::Acquire);
     if orig_addr != 0 {
         let orig: extern "C" fn(usize) = unsafe { std::mem::transmute(orig_addr) };
         orig(skel);
+    }
+}
+
+// ============================================================================
+// Smoke arm (VISF+ "420"): actor 0's right hand holds a joint and brings it to his mouth
+// ============================================================================
+//
+// The joint itself is a game object that `smoke.rs` creates and moves. Here the scene driver
+// (a) tells where it belongs, between the index and the middle finger of actor 0's right hand,
+// and where his lips are, and (b) while he takes a drag, bends his right arm so that the joint's
+// mouth end reaches his lips: a two-bone reach (shoulder and elbow), the elbow kept down and
+// outwards, and a turn of the wrist so the joint points out of his face. All of it goes on top
+// of the position's own pose, blended in and out with the drag weight, and is computed in
+// object space from the object matrices the driver has just rebuilt. The driver writes the
+// position's pose again before every call, so nothing adds up from frame to frame.
+
+static SMOKE_ON: AtomicBool = AtomicBool::new(false);
+static SMOKE_WEIGHT_BITS: AtomicU32 = AtomicU32::new(0);
+static SMOKE_POSE: Mutex<Option<SmokePose>> = Mutex::new(None);
+static SMOKE_POSE_SEQ: AtomicU64 = AtomicU64::new(0);
+static SMOKE_IK_FAILS: AtomicU64 = AtomicU64::new(0);
+
+/// Where the joint is and where his mouth is (world space), from the last posed frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SmokePose {
+    /// Counts up with every posed frame.
+    pub seq: u64,
+    /// Where the fingers hold the joint.
+    pub grip: Vec3,
+    /// Unit vector along the joint, from its mouth end to its burning end.
+    pub axis: Vec3,
+    /// Unit vector across the hand (index to middle finger): fixes the joint's roll to the hand.
+    pub side: Vec3,
+    /// The middle of his lips.
+    pub lips: Vec3,
+    /// Unit vector out of his face.
+    pub face: Vec3,
+}
+
+/// The joint's mouth end sticks this far out of the fingers on the palm side (m).
+pub const SMOKE_MOUTH_END_M: f32 = 0.025;
+/// His lips in `SKEL_Head`'s own frame (x = up, y = out of the face, z = to his left), from the
+/// mouth centre the oral scenes use (`publish_oral_mouth_target`), on the lips' surface.
+const LIPS_IN_HEAD: Vec3 = Vec3::new(-0.022, 0.093, 0.0);
+const FACE_IN_HEAD: Vec3 = Vec3::new(0.0, 1.0, 0.0);
+/// Which way the joint points while it is in his mouth, in `SKEL_Head`'s frame: out of the
+/// face, a little down and towards his right hand.
+const JOINT_IN_MOUTH_DIR: Vec3 = Vec3::new(-0.15, 1.0, -0.25);
+/// How far the wrist may turn to point the joint out of his face (radians).
+const SMOKE_MAX_WRIST_RAD: f32 = 1.9;
+
+/// `smoke.rs`, once per frame: is the joint in his hand, and how far is the arm into a drag
+/// (0 = the position's own pose, 1 = joint at the lips).
+pub fn set_smoke(on: bool, drag_weight: f32) {
+    SMOKE_ON.store(on, Ordering::Relaxed);
+    SMOKE_WEIGHT_BITS.store(if on { drag_weight.clamp(0.0, 1.0) } else { 0.0 }.to_bits(), Ordering::Relaxed);
+    if !on {
+        if let Ok(mut p) = SMOKE_POSE.try_lock() {
+            *p = None;
+        }
+    }
+}
+
+/// The joint's place and his mouth from the last posed frame (`None` until he was posed with
+/// the joint, and when a bone is missing).
+pub fn smoke_pose() -> Option<SmokePose> {
+    SMOKE_POSE.lock().ok().and_then(|p| *p)
+}
+
+/// How often the reach could not be computed (diagnostics).
+pub fn smoke_ik_fails() -> u64 {
+    SMOKE_IK_FAILS.load(Ordering::Relaxed)
+}
+
+/// Pure: where the joint sits in a hand and which way it points, from the first two bones of the
+/// index finger (`f11`, `f12`) and of the middle finger (`f21`, `f22`): between the two fingers,
+/// a little past the middle of their first phalanx, pointing out of the back of a RIGHT hand
+/// (index to middle, crossed with the finger direction). Returns `(grip, axis, across)`.
+pub fn joint_grip(f11: Vec3, f12: Vec3, f21: Vec3, f22: Vec3) -> Option<(Vec3, Vec3, Vec3)> {
+    let knuckles = f11.add(f21).scale(0.5);
+    let middles = f12.add(f22).scale(0.5);
+    let along = middles.sub(knuckles);
+    let across = f21.sub(f11);
+    let axis = across.cross(along);
+    if along.len_sq() < 1e-8 || across.len_sq() < 1e-8 || axis.len_sq() < 1e-12 {
+        return None;
+    }
+    Some((knuckles.lerp(middles, 0.6), axis.normalize(), across.normalize()))
+}
+
+#[cfg(test)]
+pub fn smoke_weight_for_tests() -> f32 {
+    f32::from_bits(SMOKE_WEIGHT_BITS.load(Ordering::Relaxed))
+}
+
+/// Pure two-bone reach: the rotation at the elbow and then at the shoulder (both in the space
+/// the points are given in) that bring `effector` (a point that moves with the forearm) to
+/// `target`, or as close as the arm is long. Apply the elbow rotation about `elbow` to
+/// everything below it, then the shoulder rotation about `shoulder` to the whole arm.
+pub fn reach_rotations(shoulder: Vec3, elbow: Vec3, effector: Vec3, target: Vec3) -> Option<(Quat, Quat)> {
+    let upper = shoulder.sub(elbow);
+    let lower = effector.sub(elbow);
+    let (l1, l2) = (upper.len_sq().sqrt(), lower.len_sq().sqrt());
+    let to_target = target.sub(shoulder);
+    let want = to_target.len_sq().sqrt();
+    if l1 < 0.05 || l2 < 0.05 || want < 1e-4 || !want.is_finite() || !l1.is_finite() || !l2.is_finite() {
+        return None;
+    }
+    // The angle at the elbow that puts the effector at the target's distance from the shoulder.
+    let d = want.clamp((l1 - l2).abs() + 0.01, l1 + l2 - 0.005);
+    let cos_cur = (upper.dot(lower) / (l1 * l2)).clamp(-1.0, 1.0);
+    let cos_des = ((l1 * l1 + l2 * l2 - d * d) / (2.0 * l1 * l2)).clamp(-1.0, 1.0);
+    let hinge = upper.cross(lower);
+    let hinge_len = hinge.len_sq().sqrt();
+    let elbow_rot = if hinge_len < 1e-6 {
+        Quat::IDENTITY // a perfectly straight or folded arm has no hinge to turn about
+    } else {
+        Quat::from_axis_angle(hinge.scale(1.0 / hinge_len), cos_des.acos() - cos_cur.acos()).normalize()
+    };
+    // Then swing the whole arm so the effector lies in the target's direction.
+    let bent = elbow.add(elbow_rot.rotate_vec(lower));
+    let shoulder_rot = quat_from_to_clamped(bent.sub(shoulder), to_target, std::f32::consts::PI);
+    Some((elbow_rot, shoulder_rot))
+}
+
+/// Pure: the turn about the line shoulder -> target that puts the elbow on the `pole` side of
+/// that line (the hand stays where it is, because it lies on the line).
+pub fn elbow_swivel(shoulder: Vec3, elbow: Vec3, target: Vec3, pole: Vec3) -> Quat {
+    let line = target.sub(shoulder);
+    if line.len_sq() < 1e-8 {
+        return Quat::IDENTITY;
+    }
+    let line = line.normalize();
+    let off_line = |v: Vec3| v.sub(line.scale(v.dot(line)));
+    let (have, want) = (off_line(elbow.sub(shoulder)), off_line(pole));
+    if have.len_sq() < 1e-8 || want.len_sq() < 1e-8 {
+        return Quat::IDENTITY;
+    }
+    let (have, want) = (have.normalize(), want.normalize());
+    let angle = have.cross(want).dot(line).atan2(have.dot(want));
+    Quat::from_axis_angle(line, angle).normalize()
+}
+
+/// The arm of a smoker in one space: where its joints are and what the hand holds.
+#[derive(Clone, Copy, Debug)]
+pub struct SmokeArm {
+    pub shoulder: Vec3,
+    pub elbow: Vec3,
+    pub wrist: Vec3,
+    /// Where the fingers hold the joint.
+    pub grip: Vec3,
+    /// Unit vector along the joint, mouth end to burning end.
+    pub axis: Vec3,
+}
+
+/// The three turns of a drag, all in the space of the arm they were computed for.
+#[derive(Clone, Copy, Debug)]
+pub struct SmokeReach {
+    /// About the elbow, for the forearm and the hand.
+    pub elbow: Quat,
+    /// About the shoulder, for the whole arm (applied after `elbow`).
+    pub shoulder: Quat,
+    /// About the wrist, for the hand (applied first).
+    pub hand: Quat,
+}
+
+impl SmokeReach {
+    /// The same turns, `weight` (0..1) of the way from the untouched pose.
+    pub fn scaled(&self, weight: f32) -> Self {
+        let part = |q: Quat| Quat::IDENTITY.slerp(q, weight.clamp(0.0, 1.0)).normalize();
+        Self { elbow: part(self.elbow), shoulder: part(self.shoulder), hand: part(self.hand) }
+    }
+}
+
+/// The solver's own arithmetic for where things end up; the tests compare it with what the
+/// turns do to a skeleton in memory.
+#[cfg(test)]
+impl SmokeReach {
+    /// Where a point that moves with the hand ends up.
+    pub fn hand_point(&self, arm: &SmokeArm, p: Vec3) -> Vec3 {
+        let p = arm.wrist.add(self.hand.rotate_vec(p.sub(arm.wrist)));
+        let p = arm.elbow.add(self.elbow.rotate_vec(p.sub(arm.elbow)));
+        arm.shoulder.add(self.shoulder.rotate_vec(p.sub(arm.shoulder)))
+    }
+    /// Where a direction that turns with the hand ends up.
+    pub fn hand_dir(&self, v: Vec3) -> Vec3 {
+        self.shoulder.rotate_vec(self.elbow.rotate_vec(self.hand.rotate_vec(v)))
+    }
+    /// Where the elbow ends up.
+    pub fn elbow_pos(&self, arm: &SmokeArm) -> Vec3 {
+        arm.shoulder.add(self.shoulder.rotate_vec(arm.elbow.sub(arm.shoulder)))
+    }
+}
+
+/// Pure: the turns that bring the joint's mouth end to `lips` with the joint pointing along
+/// `joint_dir`, the elbow on the `pole` side. `None` for an arm that cannot be solved.
+pub fn smoke_reach(arm: &SmokeArm, lips: Vec3, joint_dir: Vec3, pole: Vec3) -> Option<SmokeReach> {
+    if joint_dir.len_sq() < 1e-8 || arm.axis.len_sq() < 1e-8 {
+        return None;
+    }
+    let joint_dir = joint_dir.normalize();
+    let mouth_end = arm.grip.sub(arm.axis.normalize().scale(SMOKE_MOUTH_END_M));
+    let solve_arm = |hand: Quat| -> Option<(Quat, Quat)> {
+        let effector = arm.wrist.add(hand.rotate_vec(mouth_end.sub(arm.wrist)));
+        let (elbow_rot, swing) = reach_rotations(arm.shoulder, arm.elbow, effector, lips)?;
+        let elbow_now = arm.shoulder.add(swing.rotate_vec(arm.elbow.sub(arm.shoulder)));
+        let swivel = elbow_swivel(arm.shoulder, elbow_now, lips, pole);
+        Some((elbow_rot, swivel.mul(swing).normalize()))
+    };
+    // The wrist's turn moves the mouth end, and the arm's pose decides which turn the wrist
+    // needs: a few rounds settle both.
+    let mut hand = Quat::IDENTITY;
+    for _ in 0..4 {
+        let (elbow_rot, shoulder_rot) = solve_arm(hand)?;
+        let arm_rot = shoulder_rot.mul(elbow_rot);
+        hand = quat_from_to_clamped(arm.axis, arm_rot.conj().rotate_vec(joint_dir), SMOKE_MAX_WRIST_RAD);
+    }
+    let (elbow_rot, shoulder_rot) = solve_arm(hand)?;
+    let ok = |q: Quat| q.x.is_finite() && q.y.is_finite() && q.z.is_finite() && q.w.is_finite();
+    (ok(elbow_rot) && ok(shoulder_rot) && ok(hand)).then_some(SmokeReach { elbow: elbow_rot, shoulder: shoulder_rot, hand })
+}
+
+/// Object-space rotation and position of a bone (from the rebuilt object matrices).
+unsafe fn bone_obj(skel: usize, bone_idx: i32) -> Option<(Quat, Vec3)> {
+    if bone_idx < 0 {
+        return None;
+    }
+    let pose_buf = unsafe { rd::<usize>(skel)? };
+    let total_bones = unsafe { rd::<i32>(skel + 0x1D4)? };
+    let active_slots = unsafe { rd::<i32>(skel + 0x1D8)? };
+    if !is_valid_ptr(pose_buf) || bone_idx >= total_bones || active_slots <= 0 {
+        return None;
+    }
+    let n = active_slots as usize;
+    let slot = unsafe { rd::<i16>(pose_buf + n * 0x60 + 0x30 + (bone_idx as usize) * 2)? };
+    if slot < 0 || (slot as i32) >= active_slots {
+        return None;
+    }
+    let p = pose_buf + n * 0x30 + 0x30 + (slot as usize) * 0x30;
+    let q = unsafe { rd::<[f32; 4]>(p)? };
+    let t = unsafe { rd::<[f32; 3]>(p + 0x10)? };
+    let finite = q.iter().chain(t.iter()).all(|v| v.is_finite());
+    finite.then(|| (Quat::new(q[0], q[1], q[2], q[3]).normalize(), Vec3::new(t[0], t[1], t[2])))
+}
+
+/// Address of a bone's local rotation in the pose buffer.
+unsafe fn bone_local_quat_ptr(skel: usize, bone_idx: i32) -> Option<usize> {
+    if bone_idx < 0 {
+        return None;
+    }
+    let pose_buf = unsafe { rd::<usize>(skel)? };
+    let total_bones = unsafe { rd::<i32>(skel + 0x1D4)? };
+    let active_slots = unsafe { rd::<i32>(skel + 0x1D8)? };
+    if !is_valid_ptr(pose_buf) || bone_idx >= total_bones || active_slots <= 0 {
+        return None;
+    }
+    let slot = unsafe { rd::<i16>(pose_buf + (active_slots as usize) * 0x60 + 0x30 + (bone_idx as usize) * 2)? };
+    (slot >= 0 && (slot as i32) < active_slots).then(|| pose_buf + (slot as usize) * 0x30)
+}
+
+/// Parent of a bone.
+unsafe fn bone_parent(skel: usize, bone_idx: i32) -> i32 {
+    let part0_count = unsafe { rd::<i32>(skel + 0x1D0) }.unwrap_or(0);
+    let sd0 = unsafe { rd::<usize>(skel + 0x18) }.unwrap_or(0);
+    let part0_parents = if is_valid_ptr(sd0) { unsafe { rd::<usize>(sd0 + 0x40) }.unwrap_or(0) } else { 0 };
+    let extra_parents = unsafe { rd::<usize>(skel + 0x198) }.unwrap_or(0);
+    unsafe { get_bone_parent(bone_idx, part0_count, part0_parents, extra_parents) }
+}
+
+/// Object-space position of a named bone.
+unsafe fn named_bone_pos(skel: usize, name: &str) -> Option<Vec3> {
+    let idx = bone_index_from_tag(skel, joaat32(name))?;
+    unsafe { bone_obj(skel, idx) }.map(|(_, t)| t)
+}
+
+/// Where the fingers hold the joint, in object space: `(grip, axis, across)`.
+unsafe fn smoke_grip(skel: usize) -> Option<(Vec3, Vec3, Vec3)> {
+    unsafe {
+        joint_grip(
+            named_bone_pos(skel, "SKEL_R_Finger11")?,
+            named_bone_pos(skel, "SKEL_R_Finger12")?,
+            named_bone_pos(skel, "SKEL_R_Finger21")?,
+            named_bone_pos(skel, "SKEL_R_Finger22")?,
+        )
+    }
+}
+
+/// Turns a bone by `rot` (an object-space rotation about the bone's own origin): its local
+/// rotation becomes `parent^-1 * rot * parent * local`, with the parent's rotation from before.
+unsafe fn turn_bone_in_object_space(skel: usize, bone_idx: i32, rot: Quat) -> Option<()> {
+    let parent = unsafe { bone_parent(skel, bone_idx) };
+    let parent_q = unsafe { bone_obj(skel, parent) }.map_or(Quat::IDENTITY, |(q, _)| q);
+    let ptr = unsafe { bone_local_quat_ptr(skel, bone_idx) }?;
+    let l = unsafe { rd::<[f32; 4]>(ptr) }?;
+    let local = parent_q.conj().mul(rot).mul(parent_q).mul(Quat::new(l[0], l[1], l[2], l[3]).normalize()).normalize();
+    if !(local.x.is_finite() && local.y.is_finite() && local.z.is_finite() && local.w.is_finite()) {
+        return None;
+    }
+    unsafe { std::ptr::write_unaligned(ptr as *mut [f32; 4], [local.x, local.y, local.z, local.w]) };
+    Some(())
+}
+
+/// Bends the right arm towards the mouth by `weight` (0..1). `true` if the local pose changed.
+unsafe fn smoke_arm_ik(skel: usize, weight: f32) -> bool {
+    let done = (|| -> Option<()> {
+        let ua = bone_index_from_tag(skel, joaat32("SKEL_R_UpperArm"))?;
+        let fa = bone_index_from_tag(skel, joaat32("SKEL_R_ForeArm"))?;
+        let hand = bone_index_from_tag(skel, joaat32("SKEL_R_Hand"))?;
+        let (grip, axis, _) = unsafe { smoke_grip(skel) }?;
+        let arm = SmokeArm {
+            shoulder: unsafe { bone_obj(skel, ua) }?.1,
+            elbow: unsafe { bone_obj(skel, fa) }?.1,
+            wrist: unsafe { bone_obj(skel, hand) }?.1,
+            grip,
+            axis,
+        };
+        let (head_q, head_t) = unsafe { bone_obj(skel, bone_index_from_tag(skel, SKEL_HEAD_TAG)?) }?;
+        let lips = head_t.add(head_q.rotate_vec(LIPS_IN_HEAD));
+        let joint_dir = head_q.rotate_vec(JOINT_IN_MOUTH_DIR);
+        // The elbow hangs down and a little outwards, seen from his own body: "down" is from
+        // his head to his pelvis, "outwards" from his left shoulder to his right one.
+        let body_down = unsafe { named_bone_pos(skel, "SKEL_Pelvis") }?.sub(head_t);
+        let outwards = arm.shoulder.sub(unsafe { named_bone_pos(skel, "SKEL_L_UpperArm") }?);
+        if body_down.len_sq() < 1e-6 || outwards.len_sq() < 1e-6 {
+            return None;
+        }
+        let pole = body_down.normalize().add(outwards.normalize().scale(0.5));
+        let reach = smoke_reach(&arm, lips, joint_dir, pole)?.scaled(weight);
+        // All three parents' rotations are read before the first write, and none of the three
+        // writes changes an object matrix, so the order does not matter.
+        unsafe {
+            turn_bone_in_object_space(skel, ua, reach.shoulder)?;
+            turn_bone_in_object_space(skel, fa, reach.elbow)?;
+            turn_bone_in_object_space(skel, hand, reach.hand)?;
+        }
+        Some(())
+    })();
+    if done.is_none() {
+        SMOKE_IK_FAILS.fetch_add(1, Ordering::Relaxed);
+    }
+    done.is_some()
+}
+
+/// After the last rebuild of the frame: where the joint and his lips are in the world.
+unsafe fn publish_smoke_pose(skel: usize) {
+    let ped = ACTOR_PED[0].load(Ordering::Relaxed);
+    let pose = (|| -> Option<SmokePose> {
+        if !is_ped_live(ped) {
+            return None;
+        }
+        let (grip, axis, side) = unsafe { smoke_grip(skel) }?;
+        let (head_q, head_t) = unsafe { bone_obj(skel, bone_index_from_tag(skel, SKEL_HEAD_TAG)?) }?;
+        let lips = head_t.add(head_q.rotate_vec(LIPS_IN_HEAD));
+        let face = head_q.rotate_vec(FACE_IN_HEAD);
+        let col = |off: usize| unsafe { rd::<[f32; 4]>(ped + off) }.map(|c| Vec3::new(c[0], c[1], c[2]));
+        let (right, fwd, up) = (col(ENT_RIGHT_OFF)?, col(ENT_FWD_OFF)?, col(ENT_UP_OFF)?);
+        let origin = unpack_world_pos(unsafe { rd::<[u32; 4]>(ped + ENT_POS_OFF)? });
+        let dir = |v: Vec3| right.scale(v.x).add(fwd.scale(v.y)).add(up.scale(v.z));
+        let out = SmokePose {
+            seq: SMOKE_POSE_SEQ.fetch_add(1, Ordering::Relaxed) + 1,
+            grip: origin.add(dir(grip)),
+            axis: dir(axis).normalize(),
+            side: dir(side).normalize(),
+            lips: origin.add(dir(lips)),
+            face: dir(face).normalize(),
+        };
+        let finite = |v: Vec3| v.x.is_finite() && v.y.is_finite() && v.z.is_finite();
+        (finite(out.grip) && finite(out.axis) && finite(out.side) && finite(out.lips) && finite(out.face)).then_some(out)
+    })();
+    if let Ok(mut p) = SMOKE_POSE.try_lock() {
+        *p = pose;
+    }
+}
+
+// ============================================================================
+// Solo slots (VISF+ extra girls): up to three more peds with a one-actor `.panim` loop each
+// ============================================================================
+//
+// The pair driver above is built for exactly two actors (physics, oral tracking, hair handling).
+// An extra girl only stands next to the scene and plays a loop of her own, so each of them gets a
+// small slot that reuses the same two hooks and the same pose writing: her ped stays at one
+// fixed place (`world_pos`, the spot she is locked to), and each loop's own offset (its place and
+// height correction, `ActorClip::root_offset`) rides on `SKEL_ROOT`'s motion instead of moving the
+// ped, so changing the loop never moves the locked ped.
+
+struct SoloSlot {
+    actor: ActorPoseSlot,
+    pair_bend: Option<f32>,
+    pair_adjust: f32,
+    mouth: Option<(f32, bool)>,
+    previous_world: (Vec3, f32),
+    fps: f32,
+    frame_count: u32,
+    world_pos: Vec3,
+    world_yaw: f32,
+    time_secs: f32,
+    prev_time_secs: f32,
+    /// 0..1 cross-fade from the previous loop.
+    blend: f32,
+}
+
+/// How many extra girls can play a solo loop at the same time.
+/// One slot for each roster dancer and one for Lucia's twin.
+pub const SOLO_SLOTS: usize = crate::fappages::DANCER_COUNT + 1;
+/// First bank is for the main scene's guests. Each independent pair has two more slots.
+pub const POSE_SLOTS: usize = 3 * SOLO_SLOTS;
+pub const fn pair_base(slot: usize) -> usize { SOLO_SLOTS + 2 * slot }
+fn has_pairs() -> bool { SOLO_PED[SOLO_SLOTS..].iter().any(|p| p.load(Ordering::Acquire) != 0) }
+static SOLO: Mutex<[Option<SoloSlot>; POSE_SLOTS]> = Mutex::new([const { None }; POSE_SLOTS]);
+static SOLO_SKEL: [AtomicUsize; POSE_SLOTS] = [const { AtomicUsize::new(0) }; POSE_SLOTS];
+static SOLO_PED: [AtomicUsize; POSE_SLOTS] = [const { AtomicUsize::new(0) }; POSE_SLOTS];
+static SOLO_HITS: [AtomicU64; POSE_SLOTS] = [const { AtomicU64::new(0) }; POSE_SLOTS];
+/// Cross-fade between two solo loops (seconds).
+const SOLO_BLEND_SECS: f32 = 0.8;
+
+/// The solo slot that drives `skel`, if any.
+#[inline]
+fn solo_slot_of(skel: usize) -> Option<usize> {
+    if skel == 0 {
+        return None;
+    }
+    SOLO_SKEL.iter().position(|s| s.load(Ordering::Relaxed) == skel)
+}
+
+/// Starts `clip` (one actor) on `ped` in solo slot `slot`, standing at `world_pos` facing
+/// `world_yaw`. Called again for the same ped it cross-fades from the loop that is running.
+/// `false` if she has no skeleton (or the slot does not exist).
+pub fn set_solo(slot: usize, ped: usize, clip: &ActorClip, fps: f32, frame_count: u32, world_pos: Vec3, world_yaw: f32) -> bool {
+    if slot >= SOLO_SLOTS {
+        return false;
+    }
+    let Some(skel) = entity_skeleton(ped) else { return false };
+    let Ok(mut slots) = SOLO.lock() else { return false };
+    // A loop in which she lies on the floor is lifted like a lying position of a pair scene,
+    // so her back rests on the floor instead of in it (standing loops: no lift).
+    let lifted = solo_clip_with_floor_lift(clip);
+    install_loop(&mut slots, slot, ped, skel, &lifted, fps, frame_count, world_pos, world_yaw)
+}
+
+fn install_loop(slots: &mut [Option<SoloSlot>; POSE_SLOTS], slot: usize, ped: usize, skel: usize,
+    clip: &ActorClip, fps: f32, frame_count: u32, world_pos: Vec3, world_yaw: f32) -> bool {
+    let resolved = resolve_tracks(skel, clip);
+    if slots[slot].as_ref().is_some_and(|old| old.actor.ped != ped) {
+        arm_groom_resets_of(2 + slot);
+    }
+    let previous_world = slots[slot].as_ref().map_or((world_pos, world_yaw), |s| (s.world_pos, s.world_yaw));
+    let (prev_clip, prev_resolved, prev_root_offset, prev_time_secs, blend) = match slots[slot].take() {
+        Some(old) if old.actor.ped == ped && old.actor.skel == skel => {
+            let cur_off = old.actor.prev_root_offset.lerp(old.actor.clip.root_offset, smoothstep(old.blend));
+            (Some(old.actor.clip), old.actor.resolved, cur_off, old.time_secs, 0.0)
+        }
+        _ => (None, Vec::new(), clip.root_offset, 0.0, 1.0),
+    };
+    let bones = resolved.len();
+    slots[slot] = Some(SoloSlot {
+        pair_bend: None, pair_adjust: 0., mouth: None, previous_world,
+        actor: ActorPoseSlot {
+            ped,
+            skel,
+            clip: clip.clone(),
+            resolved,
+            prev_clip,
+            prev_resolved,
+            prev_root_offset,
+            prev_root_yaw: 0.0,
+            penis_bones: Vec::new(),
+            breast_rig: [None, None],
+            butt_rig: ButtRig::empty(),
+            limb_helpers: resolve_limb_helpers(skel),
+            oral_rig: resolve_oral_mouth_rig(skel),
+            spine_chain: resolve_spine_chain(skel),
+            arm_rig: resolve_arm_clearance_rig(skel),
+            nudge_xyz: Vec3::ZERO,
+            nudge_yaw: 0.0,
+        },
+        fps,
+        frame_count: frame_count.max(1),
+        world_pos,
+        world_yaw,
+        time_secs: 0.0,
+        prev_time_secs,
+        blend,
+    });
+    if blend >= 1.0 {
+        SOLO_HITS[slot].store(0, Ordering::Relaxed);
+        // Her first loop: one log line each for her hair's box and its simulation.
+        SMH_LOG_BUDGET[2 + slot].store(1, Ordering::Relaxed);
+        SMH_SIM_LOG_BUDGET[2 + slot].store(1, Ordering::Relaxed);
+        SMH_HITS[2 + slot].store(0, Ordering::Relaxed);
+    }
+    // Her head bone, for the hair's box (`hook_update_groom_bbox`).
+    SOLO_HEAD_IDX[slot].store(bone_index_from_tag(skel, SKEL_HEAD_TAG).unwrap_or(-1), Ordering::Release);
+    SOLO_PED[slot].store(ped, Ordering::Release);
+    SOLO_SKEL[slot].store(skel, Ordering::Release);
+    tracing::info!(
+        "intimacy[extra]: solo loop in slot {slot} on ped={ped:#x} ({bones} bones, {frame_count} frames at {fps:.0} fps, cross-fade={})",
+        blend < 1.0
+    );
+    true
+}
+
+/// Install both halves under one lock. Apply the stage offsets in world space just like
+/// actor_world_transform, so the single-actor driver must not add them a second time.
+pub fn install_pair(slot: usize, peds: [usize; 2], stage: &crate::pack::Stage,
+    transforms: [(Vec3, f32); 2]) -> bool {
+    if slot >= SOLO_SLOTS || stage.clip.actors.len() < 2 { return false }
+    let (Some(a), Some(b)) = (entity_skeleton(peds[0]), entity_skeleton(peds[1])) else { return false };
+    if a == b { return false }
+    let Ok(mut slots) = SOLO.lock() else { return false };
+    for (i, skel) in [a, b].into_iter().enumerate() {
+        let mut clip = stage.clip.actors[i].clone();
+        clip.root_offset = Vec3::ZERO;
+        install_loop(&mut slots, pair_base(slot) + i, peds[i], skel, &clip, stage.clip.fps,
+            stage.clip.frame_count, transforms[i].0, transforms[i].1);
+        if let Some(s) = &mut slots[pair_base(slot) + i] {
+            if i == 0 {
+                s.pair_bend = Some(stage.penis_bend_deg);
+                s.actor.penis_bones = resolve_penis_chain(skel);
+            }
+            if (i == 0 && stage.oral_role.male_gives_oral()) || (i == 1 && stage.oral_role.female_gives_oral()) {
+                s.mouth = Some((stage.oral_mouth_open, i == 0));
+            }
+        }
+    }
+    true
+}
+
+/// Outfits and streaming can replace a skeleton. Refresh only the two actors in this pair.
+pub fn refresh_pair(slot: usize) {
+    let Ok(mut slots) = SOLO.lock() else { return };
+    for idx in pair_base(slot)..pair_base(slot)+2 {
+        let Some(s) = slots[idx].as_mut() else { continue };
+        let Some(skel) = entity_skeleton(s.actor.ped) else { continue };
+        if s.actor.skel != skel {
+            s.actor.skel = skel;
+            s.actor.resolved = resolve_tracks(skel, &s.actor.clip);
+            s.actor.limb_helpers = resolve_limb_helpers(skel);
+            s.actor.oral_rig = resolve_oral_mouth_rig(skel);
+            s.actor.prev_clip = None;
+            s.actor.prev_resolved.clear();
+            s.blend = 1.0;
+            arm_groom_resets_of(2 + idx);
+            SOLO_SKEL[idx].store(skel, Ordering::Release);
+        }
+        SOLO_HEAD_IDX[idx].store(bone_index_from_tag(skel, SKEL_HEAD_TAG).unwrap_or(-1), Ordering::Release);
+        if s.pair_bend.is_some() {
+            s.actor.penis_bones = resolve_penis_chain(skel);
+        }
+    }
+}
+
+pub fn advance_pair(slot: usize, elapsed: f32, dt: f32, transforms: [(Vec3, f32); 2], bend: f32) {
+    let Ok(mut slots) = SOLO.lock() else { return };
+    for (i, (pos, yaw)) in transforms.into_iter().enumerate() {
+        if let Some(s) = &mut slots[pair_base(slot) + i] {
+            s.pair_adjust = bend;
+            s.time_secs = elapsed;
+            s.world_pos = pos;
+            s.world_yaw = yaw;
+            if s.blend < 1.0 {
+                s.blend = (s.blend + dt / SOLO_BLEND_SECS).min(1.0);
+                if s.blend >= 1.0 {
+                    s.actor.prev_clip = None;
+                    s.actor.prev_resolved.clear();
+                }
+            }
+        }
+    }
+}
+
+/// Stops the solo loop of one slot (she is gone).
+pub fn clear_solo(slot: usize) {
+    if slot >= POSE_SLOTS {
+        return;
+    }
+    SOLO_SKEL[slot].store(0, Ordering::Release);
+    SOLO_PED[slot].store(0, Ordering::Release);
+    SOLO_HEAD_IDX[slot].store(-1, Ordering::Release);
+    // Her hair goes back to the game's own simulation.
+    arm_groom_resets_of(2 + slot);
+    if let Ok(mut slots) = SOLO.lock() {
+        slots[slot] = None;
+    }
+}
+
+/// Stops every solo loop (scene end).
+pub fn clear_all_solo() {
+    for slot in 0..SOLO_SLOTS {
+        SOLO_SKEL[slot].store(0, Ordering::Release);
+        SOLO_PED[slot].store(0, Ordering::Release);
+        SOLO_HEAD_IDX[slot].store(-1, Ordering::Release);
+        arm_groom_resets_of(2 + slot);
+    }
+    if let Ok(mut slots) = SOLO.lock() {
+        slots[..SOLO_SLOTS].fill_with(|| None);
+    }
+}
+
+/// How often the hair hooks have looked after the strand hair of the girl in `slot` (diagnostics).
+pub fn solo_hair_hits(slot: usize) -> u64 {
+    SMH_HITS.get(2 + slot).map_or(0, |h| h.load(Ordering::Relaxed))
+}
+
+/// The ped the solo loop of `slot` runs on (0 = none).
+pub fn solo_ped(slot: usize) -> usize {
+    SOLO_PED.get(slot).map_or(0, |p| p.load(Ordering::Acquire))
+}
+
+/// Does any solo loop run?
+pub fn any_solo() -> bool {
+    SOLO_PED.iter().any(|p| p.load(Ordering::Acquire) != 0)
+}
+
+/// How often the hooks have posed her since her first loop started (diagnostics).
+pub fn solo_hits(slot: usize) -> u64 {
+    SOLO_HITS.get(slot).map_or(0, |h| h.load(Ordering::Relaxed))
+}
+
+/// Advances the solo loops with the scene's clock (once per frame).
+pub fn advance_solo(dt_secs: f32, speed: f32) {
+    if !SOLO_SKEL.iter().any(|s| s.load(Ordering::Relaxed) != 0) {
+        return;
+    }
+    if let Ok(mut slots) = SOLO.try_lock() {
+        for s in slots[..SOLO_SLOTS].iter_mut().flatten() {
+            s.time_secs += dt_secs * speed;
+            if s.blend < 1.0 {
+                s.blend = (s.blend + dt_secs / SOLO_BLEND_SECS).min(1.0);
+                if s.blend >= 1.0 {
+                    s.actor.prev_clip = None;
+                    s.actor.prev_resolved = Vec::new();
+                }
+            }
+        }
+    }
+}
+
+/// Pure: a solo loop with the floor lift of lying poses (`compute_stage_floor_lift_z`) added to
+/// its own offset.
+pub fn solo_clip_with_floor_lift(clip: &ActorClip) -> ActorClip {
+    let mut out = clip.clone();
+    out.root_offset.z += compute_stage_floor_lift_z(std::slice::from_ref(clip));
+    out
+}
+
+/// Pure: the solo loop's `SKEL_ROOT` translation with the loop's own offset on top (see above).
+pub fn solo_root_translation(anim_t: Vec3, prev_offset: Vec3, offset: Vec3, blend: f32) -> Vec3 {
+    anim_t.add(prev_offset.lerp(offset, blend))
+}
+
+/// Poses the solo ped of `slot` and rebuilds her object matrices. `false` if the slot is not hers
+/// (any more).
+unsafe fn drive_solo(skel: usize, slot: usize, fresh: bool) -> bool {
+    {
+        let Ok(slots) = SOLO.lock() else { return false };
+        let Some(s) = slots[slot].as_ref() else { return false };
+        if s.actor.skel != skel || !is_ped_live(s.actor.ped) {
+            return false;
+        }
+        if slot >= SOLO_SLOTS && entity_skeleton(s.actor.ped) != Some(skel) { return false }
+        unsafe { apply_solo_pose(skel, s, fresh, slot >= SOLO_SLOTS) };
+    }
+    SOLO_HITS[slot].fetch_add(1, Ordering::Relaxed);
+    let part0 = unsafe { rd::<i32>(skel + 0x1D0) }.unwrap_or(0);
+    let total = unsafe { rd::<i32>(skel + 0x1D4) }.unwrap_or(0);
+    if total <= 0 { return false }
+    let split = part0.clamp(0, total);
+    unsafe {
+        rebuild_object_matrices_range(skel, 0, split);
+        rebuild_object_matrices_range(skel, split, total);
+    }
+    true
+}
+
+/// The pair driver's `apply_pose_to_skeleton` for the solo slot: same local-pose writing, without
+/// the player scene's global camera, pelvis bookkeeping and physics state.
+unsafe fn apply_solo_pose(skel: usize, s: &SoloSlot, fresh: bool, paired: bool) {
+    let actor = &s.actor;
+    let (pos, yaw) = if paired && s.blend < 1.0 {
+        let f = smoothstep(s.blend);
+        let turn = s.world_yaw - s.previous_world.1;
+        (s.previous_world.0.lerp(s.world_pos, f), s.previous_world.1 + turn.sin().atan2(turn.cos()) * f)
+    } else { (s.world_pos, s.world_yaw) };
+    unsafe { anchor_ped_matrix(actor.ped, skel, pos, yaw) };
+
+    let (Some(pose_buf), Some(total_bones), Some(active_slots)) = (
+        unsafe { rd::<usize>(skel) },
+        unsafe { rd::<i32>(skel + 0x1D4) },
+        unsafe { rd::<i32>(skel + 0x1D8) },
+    ) else {
+        return;
+    };
+    if !is_valid_ptr(pose_buf) || total_bones <= 0 || active_slots <= 0 {
+        return;
+    }
+    let remap_base = pose_buf + (active_slots as usize) * 0x60 + 0x30;
+    let (f0, f1, alpha) = frame_cursor(s.time_secs, s.fps, s.frame_count, true);
+    let blend = smoothstep(s.blend);
+
+    let h_root = joaat32("SKEL_ROOT");
+    let h_pelvis = joaat32("SKEL_Pelvis");
+    let h_spine_root = joaat32("SKEL_Spine_Root");
+
+    let mut root_q_rel = Quat::IDENTITY;
+    let mut root_t_rel = Vec3::ZERO;
+    if let Some(root_rb) = actor.resolved.iter().find(|r| r.bone_hash == h_root) {
+        let (rq, rt) = sample_resolved_bone(actor, root_rb, f0, f1, alpha, true, blend, s.prev_time_secs, s.fps);
+        let q_anim = rq.unwrap_or(root_rb.q_def).normalize();
+        let t_anim = solo_root_translation(rt.unwrap_or(root_rb.t_def), actor.prev_root_offset, actor.clip.root_offset, blend);
+        let q_def_inv = root_rb.q_def.normalize().conj();
+        root_q_rel = q_def_inv.mul(q_anim).normalize();
+        root_t_rel = q_def_inv.rotate_vec(t_anim.sub(root_rb.t_def));
+    }
+
+    for rb in &actor.resolved {
+        if rb.bone_idx < 0 || rb.bone_idx >= total_bones {
+            continue;
+        }
+        let slot = unsafe { rd::<i16>(remap_base + (rb.bone_idx as usize) * 2) }.unwrap_or(-1);
+        if slot < 0 || (slot as i32) >= active_slots {
+            continue;
+        }
+        let (q_final, t_final) = if rb.bone_hash == h_root {
+            (rb.q_def.normalize(), rb.t_def)
+        } else {
+            let (q_tgt, t_tgt) = sample_resolved_bone(actor, rb, f0, f1, alpha, true, blend, s.prev_time_secs, s.fps);
+            let q_base = q_tgt.unwrap_or(rb.q_def).normalize();
+            let t_base = t_tgt.unwrap_or(rb.t_def);
+            if rb.bone_hash == h_pelvis || rb.bone_hash == h_spine_root {
+                (root_q_rel.mul(q_base).normalize(), root_t_rel.add(root_q_rel.rotate_vec(t_base)))
+            } else {
+                (q_base, t_base)
+            }
+        };
+        let dst = pose_buf + (slot as usize) * 0x30;
+        let t_w = unsafe { rd::<f32>(dst + 0x1C) }.unwrap_or(0.0);
+        let s_w = unsafe { rd::<f32>(dst + 0x2C) }.unwrap_or(0.0);
+        unsafe {
+            std::ptr::write_unaligned(dst as *mut [f32; 4], [q_final.x, q_final.y, q_final.z, q_final.w]);
+            std::ptr::write_unaligned((dst + 0x10) as *mut [f32; 4], [t_final.x, t_final.y, t_final.z, t_w]);
+            std::ptr::write_unaligned((dst + 0x20) as *mut [f32; 4], [rb.s_def.x, rb.s_def.y, rb.s_def.z, s_w]);
+        }
+    }
+    unsafe { apply_limb_helpers(actor, pose_buf, remap_base, total_bones, active_slots, None) };
+    if let Some((open, male)) = s.mouth {
+        unsafe { apply_oral_mouth_pose(actor, open, male, s.time_secs, pose_buf, remap_base, total_bones, active_slots) };
+    }
+    if fresh {
+        if let Some(bend) = s.pair_bend {
+            unsafe { apply_male_rig(actor, bend + s.pair_adjust, pose_buf, remap_base, total_bones, active_slots, false) };
+        }
     }
 }
 
@@ -7177,7 +7938,7 @@ pub extern "system" fn hook_update_groom_bbox(
         orig(groom, out_bbox, skel, lod, expand);
     }
 
-    if !ACTIVE.load(Ordering::Acquire)
+    if !(ACTIVE.load(Ordering::Acquire) || has_pairs())
         || !is_valid_ptr(groom)
         || !is_valid_ptr(out_bbox as usize)
         || !is_valid_ptr(skel)
@@ -7187,41 +7948,44 @@ pub extern "system" fn hook_update_groom_bbox(
 
     let a0 = ACTOR_SKEL[0].load(Ordering::Relaxed);
     let a1 = ACTOR_SKEL[1].load(Ordering::Relaxed);
-    let mut actor_idx: Option<usize> = if skel == a0 && a0 != 0 {
-        Some(0)
-    } else if skel == a1 && a1 != 0 {
-        Some(1)
-    } else {
-        None
-    };
-
-    let mut skel_mismatch = false;
-    if actor_idx.is_none() {
-        let skel_parent = unsafe { rd::<usize>(skel + 0x08) }.unwrap_or(0);
-        let skel_pos = if is_valid_ptr(skel_parent) {
-            unsafe { rd::<[u32; 4]>(skel_parent + 0x30) }.map(crate::math::unpack_world_pos)
-        } else {
-            None
-        };
-        for i in 0..2 {
-            let ped = ACTOR_PED[i].load(Ordering::Relaxed);
-            let askel = ACTOR_SKEL[i].load(Ordering::Relaxed);
-            let askel_parent = if is_valid_ptr(askel) { unsafe { rd::<usize>(askel + 0x08) }.unwrap_or(0) } else { 0 };
-            let ptr_match = (ped != 0 && skel_parent == ped + ENT_RIGHT_OFF)
-                || (askel_parent != 0 && skel_parent == askel_parent);
-            let pos_match = match (skel_pos, if ped != 0 { unsafe { rd::<[u32; 4]>(ped + ENT_POS_OFF) }.map(crate::math::unpack_world_pos) } else { None }) {
-                (Some(a), Some(b)) => a.sub(b).len_sq() < 0.0625,
-                _ => false,
+    // Coincident roots are common. Exact skeleton and parent links always win over
+    // proximity, including when a pair overlaps the main scene or another pair.
+    let mut actor_idx = if skel == a0 { Some(0) } else if skel == a1 { Some(1) }
+        else { solo_slot_of(skel).map(|slot| slot + 2) };
+    let skel_mismatch = actor_idx.is_none();
+    if skel_mismatch {
+        let parent = unsafe { rd::<usize>(skel + 0x08) }.unwrap_or(0);
+        if !is_valid_ptr(parent) { return }
+        let pos = unsafe { rd::<[u32; 4]>(parent + 0x30) }.map(crate::math::unpack_world_pos);
+        let mut nearest = 0.0625;
+        let mut ambiguous = false;
+        for i in 0..GROOM_OWNERS {
+            let (ped, other) = if i < 2 {
+                (ACTOR_PED[i].load(Ordering::Acquire), ACTOR_SKEL[i].load(Ordering::Acquire))
+            } else {
+                (SOLO_PED[i-2].load(Ordering::Acquire), SOLO_SKEL[i-2].load(Ordering::Acquire))
             };
-            if ptr_match || pos_match {
+            if !is_valid_ptr(ped) || !is_valid_ptr(other) { continue }
+            if parent == ped + ENT_RIGHT_OFF || unsafe { rd::<usize>(other + 0x08) } == Some(parent) {
                 actor_idx = Some(i);
-                skel_mismatch = true;
+                ambiguous = false;
                 break;
             }
+            if let (Some(a), Some(b)) = (pos, unsafe { rd::<[u32; 4]>(ped + ENT_POS_OFF) }.map(crate::math::unpack_world_pos)) {
+                let d = a.sub(b).len_sq();
+                if d + 0.000001 < nearest {
+                    nearest = d;
+                    actor_idx = Some(i);
+                    ambiguous = false;
+                } else if (d - nearest).abs() <= 0.000001 {
+                    ambiguous = true;
+                }
+            }
         }
+        if ambiguous { return }
     }
     let Some(idx) = actor_idx else { return };
-    let actor_skel = ACTOR_SKEL[idx].load(Ordering::Relaxed);
+    let actor_skel = if idx < 2 { ACTOR_SKEL[idx].load(Ordering::Relaxed) } else { SOLO_SKEL[idx - 2].load(Ordering::Relaxed) };
     if !is_valid_ptr(actor_skel) {
         return;
     }
@@ -7233,7 +7997,7 @@ pub extern "system" fn hook_update_groom_bbox(
     }
 
     let orig_box = unsafe { out_bbox.read_unaligned() };
-    let head_idx = ACTOR_HEAD_IDX[idx].load(Ordering::Relaxed);
+    let head_idx = if idx < 2 { ACTOR_HEAD_IDX[idx].load(Ordering::Relaxed) } else { SOLO_HEAD_IDX[idx - 2].load(Ordering::Relaxed) };
     let head_t = unsafe { read_bone_obj_translation(actor_skel, head_idx) };
 
     // Resolve groom LOD asset pointer (same as 0x144EDDE11 / 0x145423820).
@@ -7388,7 +8152,7 @@ pub extern "system" fn hook_smh_build_sim_dispatch(groom: usize, out_dispatch: *
     if !is_valid_ptr(groom) || !is_valid_ptr(out_dispatch as usize) {
         return;
     }
-    if ACTIVE.load(Ordering::Acquire) {
+    if ACTIVE.load(Ordering::Acquire) || has_pairs() {
         if let Some(actor_idx) = find_active_groom_actor(groom) {
             let (f_e8, f_ea, col_ab) = unsafe {
                 let e8 = out_dispatch.add(0xE8).read();
@@ -7425,8 +8189,10 @@ pub extern "system" fn hook_smh_build_sim_dispatch(groom: usize, out_dispatch: *
                     );
                 }
             }
+            return;
         }
-    } else if take_reset_groom(groom) {
+    }
+    if take_reset_groom(groom) {
         unsafe {
             let f_ea = out_dispatch.add(0xEA).read();
             out_dispatch.add(0xEA).write(f_ea & !0x40);
@@ -7435,11 +8201,16 @@ pub extern "system" fn hook_smh_build_sim_dispatch(groom: usize, out_dispatch: *
     }
 }
 
-/// Resolves `comp = [ctx + 0x00]` (`CAnimDirectorComponentSecMo*`) ONLY if `ACTIVE` is true and
-/// its owning `CEntity*` (`[[comp + 0x08] + 0x00]`) is one of our two live intimacy scene actors.
+/// Main actors. Solo loops must never suppress cloth while the director still updates it.
+fn secmo_owner_is_posed(ent: usize, active: bool, actors: [usize; 2]) -> bool {
+    ent != 0 && active && actors.contains(&ent)
+}
+
+/// Only paired actors with the matching director hook can share this path (see 2.5.1).
 #[inline]
 fn secmo_active_actor_comp(ctx: usize) -> Option<usize> {
-    if !ACTIVE.load(Ordering::Acquire) || !is_valid_ptr(ctx) {
+    let active = ACTIVE.load(Ordering::Acquire);
+    if (!active && !has_pairs()) || !is_valid_ptr(ctx) {
         return None;
     }
     let comp = unsafe { rd::<usize>(ctx)? };
@@ -7454,13 +8225,10 @@ fn secmo_active_actor_comp(ctx: usize) -> Option<usize> {
     if ent == 0 {
         return None;
     }
-    let p0 = ACTOR_PED[0].load(Ordering::Relaxed);
-    let p1 = ACTOR_PED[1].load(Ordering::Relaxed);
-    if (p0 != 0 && ent == p0) || (p1 != 0 && ent == p1) {
-        Some(comp)
-    } else {
-        None
-    }
+    let actors = [ACTOR_PED[0].load(Ordering::Relaxed), ACTOR_PED[1].load(Ordering::Relaxed)];
+    let paired = crate::mandy_sink::ORIG_ANIM_DIR_UPDATE_MOTION.load(Ordering::Acquire) != 0
+        && crate::extra_girl::pairs::posed(ent);
+    (paired || secmo_owner_is_posed(ent, active, actors)).then_some(comp)
 }
 
 /// Detour of `CAnimDirectorComponentSecMo::SyncNodeFlags(ctx, node)` (`0x142BA5D80`).
@@ -7528,6 +8296,22 @@ pub extern "system" fn hook_secmo_init_node_flags(ctx: usize, node: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scene_moves_without_limits() {
+        let mut o = Vec3::ZERO;
+        for _ in 0..200 {
+            o = nudged_offset(o, Vec3::new(0.25, -0.25, -0.05));
+        }
+        assert!((o.x - 50.0).abs() < 1e-3 && (o.y + 50.0).abs() < 1e-3, "far beyond the old +-4 m");
+        assert!((o.z + 10.0).abs() < 1e-3, "below the old floor guard of -0.20 m");
+        for _ in 0..400 {
+            o = nudged_offset(o, Vec3::new(0.0, 0.0, 0.05));
+        }
+        assert!((o.z - 10.0).abs() < 1e-3, "above the old 2.5 m");
+        assert_eq!(nudged_offset(o, Vec3::new(f32::NAN, 0.0, 0.0)), o, "a broken step is ignored");
+        assert_eq!(nudged_offset(o, Vec3::new(0.0, f32::INFINITY, 0.0)), o);
+    }
 
     #[test]
     fn breast_spring_bounces_and_settles_cleanly() {
@@ -7627,6 +8411,28 @@ mod tests {
         assert!(!take_reset_groom(g2));
         assert!(take_reset_groom(0x2796_E0000));
         assert!(!take_reset_groom(other));
+
+        // VISF+ 2.4.0: an extra girl's strand hair (owner 2 + solo slot) is looked after like an
+        // actor's (Lucia's twin lying down kept her hair where she had stood)...
+        clear_groom_tables();
+        let solo_g = 0x2796_AA000usize;
+        track_active_groom(2 + 3, solo_g);
+        track_active_groom(2 + 3, solo_g);
+        assert_eq!(find_active_groom_actor(solo_g), Some(5));
+        assert_eq!(active_groom_count(5), 1);
+        assert_eq!(GROOM_OWNERS, 2 + POSE_SLOTS);
+        track_active_groom(GROOM_OWNERS, 0x1234_5670); // no such owner
+        assert_eq!(find_active_groom_actor(0x1234_5670), None);
+        // ...and goes back to the game's own simulation when her slot ends, exactly once; the
+        // actors' hair is not touched by that.
+        track_active_groom(1, g1);
+        arm_groom_resets_of(5);
+        assert_eq!(find_active_groom_actor(solo_g), None);
+        assert_eq!(find_active_groom_actor(g1), Some(1));
+        assert!(take_reset_groom(solo_g) && !take_reset_groom(solo_g));
+        assert!(!take_reset_groom(g1));
+        arm_groom_resets_of(GROOM_OWNERS + 4); // out of range: nothing happens
+        clear_groom_tables();
     }
 
     #[test]
@@ -8041,5 +8847,292 @@ mod tests {
             let fa_axis = Vec3::new(dq_fa.x, dq_fa.y, dq_fa.z).normalize();
             assert!(fa_axis.dot(axis_after).abs() > 0.98, "conjugated dq_fa must stay pure +Z hinge");
         }
+    }
+}
+
+#[cfg(test)]
+mod solo_tests {
+    use super::*;
+
+    #[test]
+    fn a_solo_loop_carries_its_own_offset_on_the_root_motion() {
+        let anim = Vec3::new(0.01, -0.04, -0.125);
+        let (prev, cur) = (Vec3::new(0.0, 0.04, 0.09), Vec3::new(0.02, 0.01, 0.08));
+        // Running loop: its offset on top of the root motion (the ped itself never moves).
+        let t = solo_root_translation(anim, prev, cur, 1.0);
+        assert!((t.x - 0.03).abs() < 1e-6 && (t.y + 0.03).abs() < 1e-6 && (t.z + 0.045).abs() < 1e-6);
+        // Start of a cross-fade: still the previous loop's offset; half way: in between.
+        let t0 = solo_root_translation(anim, prev, cur, 0.0);
+        assert!((t0.y - 0.0).abs() < 1e-6 && (t0.z + 0.035).abs() < 1e-6);
+        let th = solo_root_translation(anim, prev, cur, 0.5);
+        assert!((th.x - 0.02).abs() < 1e-6 && (th.z + 0.04).abs() < 1e-6);
+        // No ped: nothing to start, nothing running, in any of the three slots.
+        for slot in 0..SOLO_SLOTS {
+            assert_eq!(solo_ped(slot), 0);
+            clear_solo(slot);
+        }
+        assert!(!any_solo());
+        // Cloth and secondary motion are held still ONLY on the scene's two actors while a scene
+        // runs (2.5.1). A girl on a solo place never: switching hers crashed the game (2.5.0).
+        let actors = [0x1000usize, 0x2000];
+        assert!(secmo_owner_is_posed(0x1000, true, actors) && secmo_owner_is_posed(0x2000, true, actors));
+        assert!(!secmo_owner_is_posed(0x1000, false, actors), "no scene: the old actors are nobody's");
+        assert!(!secmo_owner_is_posed(0x3000, true, actors), "a girl on a solo place, or a passer-by");
+        assert!(!secmo_owner_is_posed(0, true, [0, 0]) && !secmo_owner_is_posed(0, false, actors), "empty slots match nobody");
+        clear_all_solo();
+        advance_solo(0.016, 1.0);
+        assert_eq!(solo_ped(SOLO_SLOTS), 0, "a slot that does not exist");
+        assert_eq!(solo_hits(SOLO_SLOTS), 0);
+        clear_solo(SOLO_SLOTS);
+        assert_eq!(solo_slot_of(0), None);
+        assert_eq!(solo_slot_of(0x1234), None);
+    }
+}
+
+#[cfg(test)]
+mod smoke_tests {
+    use super::*;
+
+    fn close(a: Vec3, b: Vec3, eps: f32) -> bool {
+        a.sub(b).len_sq().sqrt() < eps
+    }
+
+    /// A few arms in different poses, with a hand that holds something.
+    fn arms() -> Vec<SmokeArm> {
+        let mk = |s: Vec3, e: Vec3, w: Vec3, g: Vec3, a: Vec3| SmokeArm { shoulder: s, elbow: e, wrist: w, grip: g, axis: a.normalize() };
+        vec![
+            // Hanging at his side.
+            mk(Vec3::new(0.2, 0.0, 1.45), Vec3::new(0.24, 0.02, 1.15), Vec3::new(0.26, 0.1, 0.88), Vec3::new(0.27, 0.13, 0.8), Vec3::new(1.0, 0.1, 0.0)),
+            // Stretched forward (hands on her hips).
+            mk(Vec3::new(0.2, 0.0, 1.45), Vec3::new(0.25, 0.28, 1.35), Vec3::new(0.22, 0.55, 1.3), Vec3::new(0.2, 0.63, 1.29), Vec3::new(0.0, 0.2, 1.0)),
+            // Lying on his back, arm beside the body (object space: body along -Y).
+            mk(Vec3::new(0.2, 0.5, 0.25), Vec3::new(0.3, 0.2, 0.2), Vec3::new(0.33, -0.05, 0.22), Vec3::new(0.33, -0.13, 0.24), Vec3::new(0.3, 0.0, -1.0)),
+            // Arm up behind his head.
+            mk(Vec3::new(0.2, 0.0, 1.45), Vec3::new(0.35, -0.05, 1.7), Vec3::new(0.15, -0.1, 1.78), Vec3::new(0.08, -0.1, 1.76), Vec3::new(0.0, -1.0, 0.3)),
+        ]
+    }
+
+    #[test]
+    fn the_joint_sits_between_two_fingers_and_points_out_of_the_back_of_a_right_hand() {
+        // A right hand, palm down, fingers forward (+Y): the thumb is on the left, so the index
+        // finger is left of the middle finger. The back of the hand is up (+Z).
+        let (f11, f12) = (Vec3::new(-0.01, 0.0, 1.0), Vec3::new(-0.01, 0.045, 1.0));
+        let (f21, f22) = (Vec3::new(0.01, 0.002, 1.0), Vec3::new(0.01, 0.05, 1.0));
+        let (grip, axis, across) = joint_grip(f11, f12, f21, f22).unwrap();
+        assert!(close(axis, Vec3::new(0.0, 0.0, 1.0), 1e-3), "{axis:?}");
+        assert!(across.x > 0.99);
+        // Between the fingers, on their first phalanx.
+        assert!(grip.x.abs() < 1e-4 && grip.y > 0.02 && grip.y < 0.035 && (grip.z - 1.0).abs() < 1e-5, "{grip:?}");
+        // The palm turned up: the joint points down, out of the back of the hand again.
+        let flip = |v: Vec3| Vec3::new(-v.x, v.y, 2.0 - v.z);
+        let (_, axis_up, _) = joint_grip(flip(f11), flip(f12), flip(f21), flip(f22)).unwrap();
+        assert!(close(axis_up, Vec3::new(0.0, 0.0, -1.0), 1e-3));
+        // Bones on one spot give no grip.
+        assert!(joint_grip(f11, f11, f21, f21).is_none());
+        assert!(joint_grip(f11, f12, f11, f12).is_none());
+    }
+
+    #[test]
+    fn the_reach_puts_the_hand_on_the_target_or_as_close_as_the_arm_is_long() {
+        for arm in arms() {
+            let hand = arm.grip;
+            for target in [Vec3::new(0.02, 0.1, 1.62), Vec3::new(0.1, 0.3, 1.2), Vec3::new(0.0, 0.62, 0.3), Vec3::new(0.25, -0.2, 1.5)] {
+                let (elbow_rot, shoulder_rot) = reach_rotations(arm.shoulder, arm.elbow, hand, target).unwrap();
+                let bent = arm.elbow.add(elbow_rot.rotate_vec(hand.sub(arm.elbow)));
+                let reached = arm.shoulder.add(shoulder_rot.rotate_vec(bent.sub(arm.shoulder)));
+                let (l1, l2) = (arm.elbow.sub(arm.shoulder).len_sq().sqrt(), hand.sub(arm.elbow).len_sq().sqrt());
+                let far = target.sub(arm.shoulder).len_sq().sqrt();
+                if far < l1 + l2 - 0.01 && far > (l1 - l2).abs() + 0.02 {
+                    assert!(close(reached, target, 2e-3), "{arm:?} -> {target:?}: {reached:?}");
+                } else {
+                    // Out of reach: on the way to it, arm (almost) straight.
+                    let dir = target.sub(arm.shoulder).normalize();
+                    assert!(close(reached.sub(arm.shoulder).normalize(), dir, 5e-3));
+                }
+                // The bones keep their length.
+                assert!((bent.sub(arm.elbow).len_sq().sqrt() - l2).abs() < 1e-4);
+            }
+        }
+        // An arm without length cannot be solved.
+        let s = Vec3::new(0.0, 0.0, 1.0);
+        assert!(reach_rotations(s, s, Vec3::new(0.0, 0.3, 1.0), Vec3::new(0.0, 0.1, 1.5)).is_none());
+    }
+
+    #[test]
+    fn a_drag_brings_the_mouth_end_to_the_lips_with_the_elbow_down_and_out() {
+        let joint_dir = Vec3::new(-0.2, 1.0, -0.15).normalize();
+        let pole = Vec3::new(0.5, 0.0, -1.0);
+        // His lips, seen from his right shoulder: standing, and lying on his back.
+        let to_lips = [Vec3::new(-0.19, 0.12, 0.18), Vec3::new(-0.19, 0.12, 0.18), Vec3::new(-0.19, 0.18, 0.12), Vec3::new(-0.19, 0.12, 0.18)];
+        let lips = Vec3::new(0.01, 0.12, 1.63);
+        for (arm, off) in arms().into_iter().zip(to_lips) {
+            let lips = arm.shoulder.add(off);
+            let reach = smoke_reach(&arm, lips, joint_dir, pole).expect("solved");
+            let mouth_end = arm.grip.sub(arm.axis.scale(SMOKE_MOUTH_END_M));
+            assert!(close(reach.hand_point(&arm, mouth_end), lips, 2e-3), "{arm:?}: {:?}", reach.hand_point(&arm, mouth_end));
+            // The joint points out of his face, unless the wrist is at its limit.
+            let dir = reach.hand_dir(arm.axis);
+            let wrist_turn = 2.0 * reach.hand.w.abs().min(1.0).acos();
+            assert!(dir.dot(joint_dir) > 0.985 || wrist_turn > SMOKE_MAX_WRIST_RAD - 0.02, "{arm:?}: dot {} turn {wrist_turn}", dir.dot(joint_dir));
+            // The elbow is on the pole's side of the line shoulder -> lips.
+            let line = lips.sub(arm.shoulder).normalize();
+            let off = |v: Vec3| v.sub(line.scale(v.dot(line)));
+            let elbow_side = off(reach.elbow_pos(&arm).sub(arm.shoulder)).normalize();
+            assert!(elbow_side.dot(off(pole).normalize()) > 0.99, "{arm:?}: {elbow_side:?}");
+            // Nothing of the drag: the arm stays where the position has it. All of it: the same.
+            let none = reach.scaled(0.0);
+            assert!(close(none.hand_point(&arm, mouth_end), mouth_end, 1e-5));
+            assert!(close(reach.scaled(1.0).hand_point(&arm, mouth_end), lips, 2e-3));
+            // Half way: somewhere in between, and no jump for a small step.
+            let half = reach.scaled(0.5).hand_point(&arm, mouth_end);
+            let step = reach.scaled(0.51).hand_point(&arm, mouth_end);
+            assert!(half.sub(step).len_sq().sqrt() < 0.03);
+        }
+        // Lips far out of reach: still solved, the hand goes towards them.
+        let arm = arms()[0];
+        let far = Vec3::new(0.0, 3.0, 1.6);
+        let reach = smoke_reach(&arm, far, joint_dir, pole).unwrap();
+        let end = reach.hand_point(&arm, arm.grip);
+        assert!(end.sub(arm.shoulder).normalize().dot(far.sub(arm.shoulder).normalize()) > 0.97);
+        assert!(smoke_reach(&arm, lips, Vec3::ZERO, pole).is_none());
+    }
+
+    /// A skeleton in memory, laid out like the game's: `bones` rows of
+    /// `(parent, local rotation, local translation)`.
+    struct FakeSkel {
+        skel: Vec<u64>,
+        _sd: Vec<u64>,
+        _parents: Vec<i16>,
+        _pose: Vec<u64>,
+    }
+
+    impl FakeSkel {
+        fn new(bones: &[(i16, Quat, Vec3)]) -> Self {
+            let n = bones.len();
+            let mut pose = vec![0u64; (n * 0x60 + 0x30 + n * 2) / 8 + 2];
+            let p = pose.as_mut_ptr() as usize;
+            unsafe {
+                for (i, (_, q, t)) in bones.iter().enumerate() {
+                    std::ptr::write_unaligned((p + i * 0x30) as *mut [f32; 4], [q.x, q.y, q.z, q.w]);
+                    std::ptr::write_unaligned((p + i * 0x30 + 0x10) as *mut [f32; 4], [t.x, t.y, t.z, 0.0]);
+                    std::ptr::write_unaligned((p + i * 0x30 + 0x20) as *mut [f32; 4], [1.0, 1.0, 1.0, 0.0]);
+                    std::ptr::write_unaligned((p + n * 0x60 + 0x30 + i * 2) as *mut i16, i as i16);
+                }
+                // The root's parent: no rotation, at the origin.
+                std::ptr::write_unaligned((p + n * 0x30) as *mut [f32; 4], [0.0, 0.0, 0.0, 1.0]);
+                std::ptr::write_unaligned((p + n * 0x30 + 0x20) as *mut [f32; 4], [1.0, 1.0, 1.0, 0.0]);
+            }
+            let parents: Vec<i16> = bones.iter().map(|b| b.0).collect();
+            let mut sd = vec![0u64; 0x48 / 8 + 1];
+            sd[0x40 / 8] = parents.as_ptr() as u64;
+            let mut skel = vec![0u64; 0x200 / 8];
+            skel[0] = p as u64;
+            skel[0x18 / 8] = sd.as_ptr() as u64;
+            let s = skel.as_mut_ptr() as usize;
+            unsafe {
+                std::ptr::write_unaligned((s + 0x1D0) as *mut i32, n as i32);
+                std::ptr::write_unaligned((s + 0x1D4) as *mut i32, n as i32);
+                std::ptr::write_unaligned((s + 0x1D8) as *mut i32, n as i32);
+            }
+            Self { skel, _sd: sd, _parents: parents, _pose: pose }
+        }
+        fn ptr(&self) -> usize {
+            self.skel.as_ptr() as usize
+        }
+        fn rebuild(&self) {
+            unsafe { rebuild_object_matrices_range(self.ptr(), 0, i32::MAX) };
+        }
+        fn obj(&self, bone: i32) -> (Quat, Vec3) {
+            unsafe { bone_obj(self.ptr(), bone) }.expect("bone")
+        }
+    }
+
+    #[test]
+    fn clothing_bones_inherit_changes_through_an_intermediate_body_bone() {
+        let fake = FakeSkel::new(&[
+            (-1, Quat::IDENTITY, Vec3::ZERO),
+            (0, Quat::IDENTITY, Vec3::new(0.0, 0.0, 1.0)),
+            (1, Quat::IDENTITY, Vec3::new(0.0, 0.1, 0.0)),
+            (2, Quat::IDENTITY, Vec3::new(0.0, 0.1, 0.0)),
+        ]);
+        let skel = fake.ptr();
+        unsafe {
+            std::ptr::write_unaligned((skel + 0x1D0) as *mut i32, 3);
+            std::ptr::write_unaligned((skel + 0x198) as *mut usize, fake._parents.as_ptr().add(3) as usize);
+        }
+        fake.rebuild();
+        let initial = fake.obj(3).1;
+        unsafe {
+            let pose = rd::<usize>(skel).unwrap();
+            std::ptr::write_unaligned((pose + 0x30 + 0x10) as *mut [f32; 4], [0.0, 0.0, 1.08, 0.0]);
+            rebuild_object_matrices_range(skel, 1, 3);
+            rebuild_object_matrices_range(skel, 3, 4);
+        }
+        assert!((fake.obj(3).1.z - initial.z - 0.08).abs() < 1e-5);
+    }
+
+    #[test]
+    fn the_turns_written_to_the_bones_move_the_hand_where_the_solver_says() {
+        let rot = |x: f32, y: f32, z: f32, deg: f32| Quat::from_axis_angle(Vec3::new(x, y, z).normalize(), deg.to_radians()).normalize();
+        // root -> spine -> clavicle -> upper arm -> forearm -> hand -> a point in the hand.
+        let bones = [
+            (-1i16, rot(0.0, 0.0, 1.0, 20.0), Vec3::new(0.0, 0.0, 0.95)),
+            (0, rot(1.0, 0.2, 0.0, -15.0), Vec3::new(0.0, 0.02, 0.35)),
+            (1, rot(0.3, 1.0, 0.2, 35.0), Vec3::new(0.16, 0.0, 0.12)),
+            (2, rot(0.1, 0.4, 1.0, 70.0), Vec3::new(0.05, 0.0, 0.0)),
+            (3, rot(1.0, 0.1, 0.3, -40.0), Vec3::new(0.29, 0.0, 0.0)),
+            (4, rot(0.2, 1.0, 0.5, 25.0), Vec3::new(0.26, 0.0, 0.0)),
+            (5, rot(0.0, 1.0, 0.0, 10.0), Vec3::new(0.08, 0.02, 0.0)),
+        ];
+        let (ua, fa, hand, held) = (3, 4, 5, 6);
+        let fake = FakeSkel::new(&bones);
+        fake.rebuild();
+        assert_eq!(unsafe { bone_parent(fake.ptr(), fa) }, ua);
+        let arm = SmokeArm {
+            shoulder: fake.obj(ua).1,
+            elbow: fake.obj(fa).1,
+            wrist: fake.obj(hand).1,
+            grip: fake.obj(held).1,
+            axis: fake.obj(hand).0.rotate_vec(Vec3::new(0.0, 0.0, 1.0)),
+        };
+        assert!((arm.elbow.sub(arm.shoulder).len_sq().sqrt() - 0.29).abs() < 1e-4, "the fake arm is built as meant");
+        let lips = fake.obj(1).1.add(Vec3::new(0.02, 0.12, 0.3));
+        let joint_dir = Vec3::new(0.1, 1.0, -0.2).normalize();
+        let pole = Vec3::new(0.4, 0.0, -1.0);
+        for weight in [1.0f32, 0.35] {
+            let fake = FakeSkel::new(&bones);
+            fake.rebuild();
+            let reach = smoke_reach(&arm, lips, joint_dir, pole).unwrap().scaled(weight);
+            unsafe {
+                turn_bone_in_object_space(fake.ptr(), ua, reach.shoulder).unwrap();
+                turn_bone_in_object_space(fake.ptr(), fa, reach.elbow).unwrap();
+                turn_bone_in_object_space(fake.ptr(), hand, reach.hand).unwrap();
+            }
+            fake.rebuild();
+            // The bones of the real layout end up where the solver's own arithmetic says.
+            assert!(close(fake.obj(fa).1, reach.elbow_pos(&arm), 1e-4), "elbow, weight {weight}");
+            assert!(close(fake.obj(held).1, reach.hand_point(&arm, arm.grip), 1e-4), "hand, weight {weight}");
+            let axis_now = fake.obj(hand).0.rotate_vec(Vec3::new(0.0, 0.0, 1.0));
+            assert!(close(axis_now, reach.hand_dir(arm.axis), 1e-4), "joint direction, weight {weight}");
+            // The body above the arm did not move.
+            assert!(close(fake.obj(ua).1, arm.shoulder, 1e-6));
+            if weight == 1.0 {
+                let mouth_end = fake.obj(held).1.sub(axis_now.scale(SMOKE_MOUTH_END_M));
+                assert!(close(mouth_end, lips, 2e-3), "{mouth_end:?} vs {lips:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_joint_is_only_posed_while_he_holds_it() {
+        set_smoke(true, 0.7);
+        assert!(SMOKE_ON.load(Ordering::Relaxed));
+        assert!((smoke_weight_for_tests() - 0.7).abs() < 1e-6);
+        set_smoke(true, 7.0);
+        assert_eq!(smoke_weight_for_tests(), 1.0);
+        set_smoke(false, 0.7);
+        assert!(!SMOKE_ON.load(Ordering::Relaxed));
+        assert_eq!(smoke_weight_for_tests(), 0.0);
+        assert!(smoke_pose().is_none());
     }
 }

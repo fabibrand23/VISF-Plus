@@ -667,6 +667,7 @@ pub extern "win64" fn hook_ai_task_update(tree: usize, task: usize, dt: f32) -> 
             let p1 = FROZEN_TASK_PEDS[1].load(Ordering::Acquire);
             let should_freeze = ent == p0
                 || ent == p1
+                || crate::extra_girl::pairs::frozen(ent)
                 || (is_engine_paused()
                     && is_valid_ptr(ent)
                     && entity_world_pos(ent).is_some_and(is_in_mandy_block));
@@ -749,7 +750,7 @@ pub extern "win64" fn hook_anim_dir_update_motion(anim_dir: usize, dt: f32, arg2
         if ent != 0 {
             let p0 = FROZEN_TASK_PEDS[0].load(Ordering::Acquire);
             let p1 = FROZEN_TASK_PEDS[1].load(Ordering::Acquire);
-            let is_scene_actor = ent == p0 || ent == p1;
+            let is_scene_actor = ent == p0 || ent == p1 || crate::extra_girl::pairs::posed(ent);
             let should_freeze = is_scene_actor
                 || (is_engine_paused()
                     && is_valid_ptr(ent)
@@ -873,6 +874,7 @@ pub extern "system" fn hook_scr_update_all(ins_count: u32) {
         }
         crate::undress::pump_under_natives_lock();
         crate::audio::tick_on_main_thread(crate::now_ms());
+        crate::flashlight::draw_after_scripts();
         return;
     }
 
@@ -932,6 +934,8 @@ pub extern "system" fn hook_scr_update_all(ins_count: u32) {
         let orig: extern "system" fn(u32) = unsafe { std::mem::transmute(orig_addr) };
         orig(ins_count);
     }
+    // VISF+ 3.1.1: the scene flashlight, where the game's scripts draw their lights.
+    crate::flashlight::draw_after_scripts();
 
     // Always drain pending clothing restoration, toasts, and safe `tid == 0` dance task/transform
     // operations at the main-thread `scrThread::UpdateAll` barrier (zero parallel ped-task workers).

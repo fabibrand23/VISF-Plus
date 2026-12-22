@@ -165,10 +165,10 @@ pub fn slots_share_physical_button(primary: PadBind, secondary: PadBind) -> bool
 /// Native `CUiPrompt+0xC7A` control slot bitmask (`1` -> `stack_70[0]`, `2` -> `stack_70[1]`, `0` -> exclusive).
 #[inline]
 fn control_slot_mask(slot_idx: usize, allow_shared: bool) -> u16 {
-    if allow_shared && slot_idx < 2 {
-        1u16 << slot_idx
-    } else {
-        0
+    match (allow_shared, slot_idx) {
+        (true, 0 | 10) => 1,
+        (true, 1 | 11 | 12) => 2,
+        _ => 0,
     }
 }
 
@@ -193,7 +193,7 @@ struct PromptSlot {
 struct PromptManager {
     init_attempted: bool,
     prologues_ok: bool,
-    slots: [PromptSlot; 10],
+    slots: [PromptSlot; 13],
 }
 
 impl PromptManager {
@@ -312,6 +312,12 @@ impl PromptManager {
                     ctrl_count: 1,
                     pad_matched: true,
                 },
+                PromptSlot { ptr: 0, visible: false, prev_pressed: false, armed_release: false,
+                    last_text: String::new(), last_pad_bind: None, shared_control: false, ctrl_count: 1, pad_matched: true },
+                PromptSlot { ptr: 0, visible: false, prev_pressed: false, armed_release: false,
+                    last_text: String::new(), last_pad_bind: None, shared_control: false, ctrl_count: 1, pad_matched: true },
+                PromptSlot { ptr: 0, visible: false, prev_pressed: false, armed_release: false,
+                    last_text: String::new(), last_pad_bind: None, shared_control: false, ctrl_count: 1, pad_matched: true },
             ],
         }
     }
@@ -559,6 +565,9 @@ fn ensure_initialized(mgr: &mut PromptManager, base: usize) -> bool {
             "Flirt",
             None,
         );
+        mgr.slots[10].ptr = create_and_register_slot(base, sys, 0xBEBE_520B, CAR_SECONDARY_B_HASHES, "Invite Boy For Her", Some(3));
+        mgr.slots[11].ptr = create_and_register_slot(base, sys, 0xBEBE_520C, PHONE_ACCEPT_HASHES, "Edit Intimacy", Some(4));
+        mgr.slots[12].ptr = create_and_register_slot(base, sys, 0xBEBE_520D, SECONDARY_X_HASHES, "Send Home (hold)", Some(5));
     }
 
     let ok = mgr.slots[0].ptr != 0;
@@ -1010,6 +1019,63 @@ pub fn set_prompts_with_binds(
     apply_slot(base, &mut mgr.slots[1], secondary);
 }
 
+static PAIR_PROMPT_VISIBLE: AtomicBool = AtomicBool::new(false);
+static DANCER_DISMISS_VISIBLE: AtomicBool = AtomicBool::new(false);
+
+pub fn dancer_dismiss_visible() -> bool {
+    DANCER_DISMISS_VISIBLE.load(Ordering::Acquire)
+}
+
+pub fn pair_prompt_visible() -> bool {
+    PAIR_PROMPT_VISIBLE.load(Ordering::Acquire)
+}
+
+/// The focused dancer's prompts replace the booking prompts in the same HUD area.
+/// Called on the script thread while holding the natives lock.
+pub fn pair_prompts(toggle: Option<&str>, edit: Option<&str>, dismiss: Option<&str>, editing: bool) {
+    use crate::keybinds::{current, PadAction};
+    let base = BASE.load(Ordering::Acquire);
+    if base == 0 { return }
+    let bindings = current();
+    let Ok(mut mgr) = PROMPTS.lock() else { return };
+    if toggle.is_some() || edit.is_some() || dismiss.is_some() {
+        if !ensure_initialized(&mut mgr, base) { return }
+    } else if !mgr.init_attempted { return }
+    let primary = if editing { PadAction::EndScene } else { PadAction::PairToggle };
+    let primary_bind = bindings.get_pad(primary);
+    let secondary_bind = bindings.get_pad(PadAction::PairEdit);
+    let dismiss_bind = bindings.group_dismiss();
+    let shares_primary = |text: Option<&str>, bind: PadBind| {
+        toggle.is_some() && text.is_some() && primary_bind.button != 0 && bind.button != 0
+            && slots_share_physical_button(primary_bind, bind)
+    };
+    let shares_edit = shares_primary(edit, secondary_bind);
+    let shares_dismiss = shares_primary(dismiss, dismiss_bind);
+    for (idx, text, bind, allow_shared) in [
+        (10, toggle, primary_bind, shares_edit || shares_dismiss),
+        (11, edit, secondary_bind, shares_edit),
+        (12, dismiss, dismiss_bind, shares_dismiss),
+    ] {
+        let slot = &mut mgr.slots[idx];
+        if text.is_some() && bind.button != 0 {
+            unsafe { sync_slot_controls(base, slot, idx, bind, allow_shared) };
+            apply_slot(base, slot, text);
+        } else {
+            apply_slot(base, slot, None);
+        }
+    }
+    let visible = mgr.slots[10..13].iter().any(|slot| slot.visible);
+    DANCER_DISMISS_VISIBLE.store(mgr.slots[12].visible, Ordering::Release);
+    PAIR_PROMPT_VISIBLE.store(visible, Ordering::Release);
+    if visible {
+        // The booking pump runs before the dancer pump. Remove already-published
+        // prompts on the same tick that the dancer takes focus.
+        for idx in [0, 1, 3, 4, 5] {
+            apply_slot(base, &mut mgr.slots[idx], None);
+        }
+    }
+}
+
 /// Immediately hides all crib & furniture native bottom-right `CUiPrompt` slots (leaving Fappages `slot[2]` untouched).
 pub fn hide_all() {
     set_prompts_with_binds(None, PadBind::NONE, None, PadBind::NONE);
@@ -1134,6 +1200,14 @@ mod tests {
     fn prompt_params_is_16_byte_aligned() {
         assert_eq!(std::mem::align_of::<AlignedPromptParams>(), 16);
         assert!(std::mem::size_of::<AlignedPromptParams>() >= 0xB4);
+    }
+
+    #[test]
+    fn concurrent_pair_actions_have_distinct_control_slots() {
+        assert_eq!(control_slot_mask(10, true), 1);
+        assert_eq!(control_slot_mask(11, true), 2);
+        assert_eq!(control_slot_mask(10, false), 0);
+        assert_eq!(control_slot_mask(11, false), 0);
     }
 
     #[test]

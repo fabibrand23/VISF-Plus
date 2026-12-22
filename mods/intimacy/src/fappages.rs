@@ -113,18 +113,19 @@ const TEX_APP_ICON_FAPPAGES: u64 = 0x13F9_A5AA_F101_67D0; // 128x128 custom Vice
 const TEX_APP_ICON_DATING_SMALL: u64 = TEX_APP_ICON_FAPPAGES; // use custom "FP" badge inside Fappages listings/articles too
 const TEX_CONTACT_VICKI: u64 = 0x9FA9_6A34_6534_3C0D; // 128x128 `CONTACT_VICKI`
 const TEX_CONTACT_NICOLE: u64 = 0xB6F5_7F01_60FD_16FC; // 128x128 `CONTACT_NICOLE`
+/// `contact_lucia` (the same name hash as the two above; the id is in the game's `ttdb_ui.ttpf`).
+const TEX_CONTACT_LUCIA: u64 = 0x36EE_9397_EF89_C669;
 
 // Native 512x1024 collectible dancer portrait cards in `ttdb_ui.ttpf`:
 const PORTRAIT_PRICILLA: u64 = 0xB709_8AE7_3F56_FB6C; // GRID_SML_P_CARD_DANCE_J_C11_V01
-const PORTRAIT_MONALISA: u64 = 0x9CFF_D019_BA19_BEF0; // GRID_SML_P_CARD_DANCE_J_C08_V01
 const PORTRAIT_VICKI: u64 = 0x4A07_524D_4663_AD30; // GRID_SML_P_CARD_DANCE_D_C01_V01
 const PORTRAIT_LEXI: u64 = 0xC071_7576_C9A7_6A75; // GRID_SML_P_CARD_DANCE_J_C09_V01
-const PORTRAIT_ZARIA: u64 = 0xE697_5375_22C8_CF9C; // GRID_SML_P_CARD_DANCE_J_C07_V01
-const PORTRAIT_VANESSA: u64 = 0xF25D_F05B_BA81_00D7; // GRID_SML_P_CARD_DANCE_J_C10_V01
-const PORTRAIT_JADA: u64 = 0x03C6_6C11_6EC7_8520; // GRID_SML_P_CARD_DANCE_J_C12_V01
+
 const PORTRAIT_MALENA: u64 = 0x33D7_0497_4970_EB74; // GRID_SML_P_CARD_DANCE_J_C05_V01
 const PORTRAIT_NICOLE: u64 = 0x4463_C1C0_394E_F267; // GRID_SML_P_CARD_DANCE_D_C02_V01
-const PORTRAIT_SERENA: u64 = 0xFA7F_8EFC_38EA_66C0; // GRID_SML_P_CARD_DANCE_N_C10_V01
+
+/// Placeholder picture for ads without a portrait card (the Fappages icon).
+const PORTRAIT_PLACEHOLDER: u64 = TEX_APP_ICON_FAPPAGES;
 
 // Verified `BODYNIPPLES` / `AREOLAS` / `STAGE_SKIN` item hashes from `packs.rpf`:
 const NIP_LIGHT_CAU: u32 = 0x768F_20FB;
@@ -133,18 +134,64 @@ const NIP_DEEP_BROWN: u32 = 0x42D6_759A;
 const NIP_OLIVE_LATINA: u32 = 0xC132_81A0;
 const NIP_FAIR_ASIAN: u32 = 0x1E03_60B1;
 
-const AREO_PRICILLA: u32 = 0x5B0D_65BE;
+
 const AREO_VICKI: u32 = 0xB6EB_5CA8;
 const AREO_DEEP_A: u32 = 0xB3AC_D627;
-const AREO_DEEP_B: u32 = 0xB333_9615;
 const AREO_WARM: u32 = 0x7998_A2D4;
 const STAGE_SKIN_VICKI: u32 = 0xCE4D_EE0E;
 
 // =================================================================================================
-// Featured 10-Dancer Verified Fappages Roster (All 3 Clubs & All 5 Skin Tones)
+// Fappages Roster (VISF+ 2.6.2): the 16 women the player picked, under the names the player gave
 // =================================================================================================
 
-pub const AD_COUNT: usize = 10;
+/// VISF+ 2.6.2: only the women the player picked are left, in the player's order: Vicki, ten looks
+/// of the club dancer pools (the old "Stripgirl #N" ads, named by the player), Malena ("Asian E
+/// Girl"), Lexi Campbell, Nicole ("Nicole Redhead"), Kat of the Pester app ("Kat Pregnant") and
+/// Lucia, who is free and stays the last ad. Pricilla Pace, Vanessa, Jada Watts, Serena, Stripgirls
+/// #1, #4, #7, #8, #10 and #11 and the other Pester women are no ads any more; the Pester women are
+/// still in the Pester app.
+///
+/// VISF+ 2.4.0: MonaLi$a and Zaria (dancers) and Valeria, Kira, Brianna, Zoe and Monique (Pester)
+/// were taken out of every list at the player's wish: no ad, no Pester card, never picked at random,
+/// never spawned by the mod.
+pub const AD_COUNT: usize = 17;
+/// The club dancers come first (the girls who come along as extra girls are taken from these).
+pub const DANCER_COUNT: usize = 14;
+/// The Pester women on Fappages follow the dancers: Kat only.
+pub const PESTER_AD_START: usize = VIPER_AD_IDX + 1;
+/// VISF+ 3.0.7: Viper, a woman of the story (`cs_viper`), follows the dancers: not a club dancer
+/// (she never comes along as an extra girl), booked like the others.
+pub const VIPER_AD_IDX: usize = DANCER_COUNT;
+/// `cs_viper`: the low 64 bits of MurmurHash3_x64_128 of the model name (the game's model keys;
+/// the same hash gives the known keys of `cs_vicki` and `cs_lexy_campbell`).
+pub const VIPER_MODEL_KEY: u64 = 0x18CF_E8DE_EB84_6F47;
+/// How many Pester women are ads.
+pub const PESTER_AD_COUNT: usize = 1;
+/// The Pester profile (`pester::PESTER_PROFILES`) of each of those ads, in order (checked by a test).
+#[cfg_attr(not(test), allow(dead_code))]
+pub const PESTER_AD_PROFILES: [usize; PESTER_AD_COUNT] = [4];
+/// Lucia's place in the list: the last ad.
+pub const LUCIA_AD_IDX: usize = AD_COUNT - 1;
+const _: () = assert!(PESTER_AD_START + PESTER_AD_COUNT == LUCIA_AD_IDX);
+/// The women taken out in VISF+ 2.4.0, by name and by `(model, outfit)`: none of them may be in
+/// a list of the mod again (a test checks the Fappages roster and the Pester profiles).
+pub const REMOVED_WOMEN: [(&str, u64, u32); 7] = [
+    ("MonaLi$a", 0x79E5_A547_7516_F1E9, 0xCEF1_74EC), // cs_monalisa
+    ("Zaria", 0x8382_622E_1338_4057, 0xE3E9_9158),    // cs_zaria_luckett
+    ("Valeria", 0x34AC_974D_6DDD_663E, 0x4727_7F21),
+    ("Kira", 0x7145_8D0B_04B4_3BE6, 0x8EAA_AB96),
+    ("Brianna", 0x21B7_0666_A251_1C22, 0x327B_71AD),
+    ("Zoe", 0x3E2B_31C1_5C7B_D04D, 0x8003_9B09),
+    ("Monique", 0x5813_0CFE_9073_CD8A, 0x79B9_6817),
+];
+
+/// Pure: is this one of the women taken out (by her name, or by her model and outfit)?
+pub fn is_removed_woman(name: &str, model_key: u64, outfit_id: Option<u32>) -> bool {
+    REMOVED_WOMEN.iter().any(|&(n, m, o)| n.eq_ignore_ascii_case(name) || (m == model_key && outfit_id == Some(o)))
+}
+
+/// Members of the root structure: home tile, news app, and one per ad.
+const ROOT_MEMBERS: usize = AD_COUNT + 2;
 
 /// One verified Fappages Backpage classified ad backed by a real the Xbox title `fr1` stripper ped.
 #[derive(Clone, Copy)]
@@ -155,6 +202,8 @@ pub struct FappagesAd {
     pub rate_usd: u32,
     pub model_key: u64,
     pub outfit_id: Option<u32>,
+    /// Look index in the model's own look table (dancer pools), used when `outfit_id` is `None`.
+    pub look_idx: Option<u32>,
     pub portrait_tex_id: u64,
     pub badge_tex_id: u64,
     pub pickup_pos: Vec3,
@@ -179,6 +228,7 @@ impl FappagesAd {
             display_name: self.display_name,
             model_key: self.model_key,
             outfit_id: self.outfit_id,
+            look_idx: self.look_idx,
             prompt_name_hash: self.name_label_hash(idx),
             pickup_pos: self.pickup_pos,
             pickup_area_name: self.pickup_area_name,
@@ -193,50 +243,98 @@ impl FappagesAd {
     }
 }
 
+/// The three verified club dancer pool models with their pickup spot and the fallback skin tone used
+/// only when a look wears no known nipples piece: `(model key, pickup, area, club, nipples, areolas, genitals)`.
+macro_rules! dancer_pool {
+    (JOH) => {
+        (0x4280_DAAF_AEE2_7BD2u64, CLUB_JACK_OF_HEARTS_POS, "The Jack of Hearts in Crosstown", "Jack of Hearts", NIP_FAIR_ASIAN, AREO_WARM, ITEM_GENITALS_FAIR_ASIAN,
+         c"On my way to your place ;)", c"Meet me outside Jack of Hearts in Crosstown.")
+    };
+    (DELIGHTS) => {
+        (0x56B0_67BC_55B5_3E42u64, CLUB_DELIGHTS_POS, "Delights Cabaret in Port Gellhorn", "Delights Cabaret", NIP_LIGHT_CAU, AREO_VICKI, ITEM_GENITALS_LIGHT_CAU,
+         c"Heading over to you now ;)", c"Come grab me outside Delights Cabaret in Port Gellhorn.")
+    };
+    (NINE) => {
+        (0xE40E_6405_A4E8_DE3Cu64, CLUB_NINE1NINE_POS, "NINE1NINE in Downtown Vice City", "NINE1NINE", NIP_OLIVE_LATINA, AREO_WARM, ITEM_GENITALS_OLIVE_LATINA,
+         c"I'm coming to you, babe ;)", c"Pull up outside NINE1NINE Downtown.")
+    };
+}
+
+/// One "Stripgirl #N" ad: a look (by index) of a club dancer pool, booked like every other ad.
+macro_rules! stripgirl {
+    ($cname:literal, $name:literal, $pool:ident, $look:literal, $rate:literal, $headline:literal, $subtitle:literal, $body:literal, $opening:literal, $resp:literal) => {{
+        let (model_key, pickup_pos, pickup_area_name, club_name, nip, areo, genitals, reply_crib, reply_club) = dancer_pool!($pool);
+        FappagesAd {
+            display_name: $name,
+            display_name_cstr: $cname,
+            club_name,
+            rate_usd: $rate,
+            model_key,
+            outfit_id: None,
+            look_idx: Some($look),
+            portrait_tex_id: PORTRAIT_PLACEHOLDER,
+            badge_tex_id: TEX_APP_ICON_DATING_SMALL,
+            pickup_pos,
+            pickup_area_name,
+            nude_profile: FemaleNudeProfile::stripper_auto(nip, areo, genitals),
+            headline_cstr: $headline,
+            subtitle_cstr: $subtitle,
+            body_cstr: $body,
+            chat_opening_cstr: $opening,
+            chat_resp_cstr: $resp,
+            chat_reply_crib_cstr: reply_crib,
+            chat_reply_club_cstr: reply_club,
+        }
+    }};
+}
+
+/// A text of an ad, made of literals by `concat!` (a C string literal cannot be put together).
+macro_rules! ad_text {
+    ($($part:expr),+ $(,)?) => {
+        match CStr::from_bytes_with_nul(concat!($($part),+, "\0").as_bytes()) {
+            Ok(text) => text,
+            Err(_) => panic!("an ad text holds a NUL"),
+        }
+    };
+}
+
+/// One ad for a woman of the Pester app (VISF+ 2.1.0): her model, outfit, picture, skin and
+/// meeting place as in Pester (`pester::PESTER_PROFILES[$idx]`), booked like every dancer. Her
+/// name on Fappages is `$name` (VISF+ 2.6.2: the player may name her other than in Pester).
+macro_rules! pester_ad {
+    ($idx:literal, $name:literal, $rate:literal) => {{
+        let p = &crate::pester::PESTER_PROFILES[$idx];
+        FappagesAd {
+            display_name: $name,
+            display_name_cstr: ad_text!($name),
+            club_name: "Pester",
+            rate_usd: $rate,
+            model_key: p.model_key,
+            outfit_id: p.outfit_id,
+            look_idx: None,
+            portrait_tex_id: p.portrait_tex_id,
+            badge_tex_id: TEX_APP_ICON_DATING_SMALL,
+            pickup_pos: p.pickup_pos,
+            pickup_area_name: p.pickup_area_name,
+            nude_profile: p.nude_profile,
+            headline_cstr: ad_text!($name, " - FROM PESTER, NOW ON FAPPAGES - NO SWIPING NEEDED"),
+            subtitle_cstr: ad_text!("Pester date  |  $", $rate, "/hr  |  Incall & Outcall  |  Verified"),
+            body_cstr: ad_text!(
+                "~g~[BOOK NOW - $", $rate, "] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~",
+                "~b~FAPPAGES LEONIDA >> PESTER DATES~s~~n~~n~",
+                "It's ", $name, " from Pester. You don't have to swipe for me anymore: book me right here and I'll come to you, ",
+                "or meet me where I hang out.~n~~n~~y~RATES:~s~ $", $rate, "/hr~n~~n~~r~TEXT TO BOOK!~s~"
+            ),
+            chat_opening_cstr: ad_text!("Hey you ;) ", $name, " here - found me on Fappages, huh?"),
+            chat_resp_cstr: ad_text!("Book ", $name, " ($", $rate, ") — let's meet up!"),
+            chat_reply_crib_cstr: p.chat_reply_crib_cstr,
+            chat_reply_club_cstr: p.chat_reply_spot_cstr,
+        }
+    }};
+}
+
 pub const FAPPAGES_ADS: [FappagesAd; AD_COUNT] = [
-    // [0] SPONSORED TOP AD — Pricilla Pace (Jack of Hearts, Light Caucasian, cs_pricilla_pace)
-    FappagesAd {
-        display_name: "Pricilla Pace",
-        display_name_cstr: c"Pricilla Pace",
-        club_name: "Jack of Hearts",
-        rate_usd: 300,
-        model_key: 0x60C2_ED33_168C_A0AB, // cs_pricilla_pace
-        outfit_id: Some(0x8E5C_B42E),      // bikini bra + g-string + thigh-high boots + fishnet
-        portrait_tex_id: PORTRAIT_PRICILLA,
-        badge_tex_id: TEX_APP_ICON_DATING_SMALL,
-        pickup_pos: CLUB_JACK_OF_HEARTS_POS,
-        pickup_area_name: "The Jack of Hearts in Crosstown",
-        nude_profile: FemaleNudeProfile::stripper(NIP_LIGHT_CAU, AREO_PRICILLA, 0, ITEM_GENITALS_LIGHT_CAU),
-        headline_cstr: c"TOP EARNER!! PRICILLA PACE - 25 (Crosstown) 100% REAL PICS",
-        subtitle_cstr: c"Jack of Hearts  |  $300/hr  |  Incall & Outcall  |  Verified",
-        body_cstr: c"~g~[BOOK NOW - $300] Press ~INPUT_CELLPHONE_SELECT~ (X / A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> ESCORTS >> CROSSTOWN~s~~n~~n~Hey handsome ;) It's Pricilla — #1 Top Earner at Jack of Hearts (@PriscillaKilla637). Tired of fakes & catfish? 100% REAL PICS, fishnets, thigh-highs, and zero rush.~n~~n~~y~RATES:~s~ $300 Full Hour | Outcall to your crib OR scoop me outside Jack of Hearts.~n~~n~~r~RULES:~s~ TEXT ONLY — NO BLOCKED NUMBERS, NO COPS, SERIOUS GENTLEMEN ONLY.",
-        chat_opening_cstr: c"Hey handsome ;) Saw you looking at my Fappages Top Ad. Want me to pull up to your place or scoop me at Jack of Hearts?",
-        chat_resp_cstr: c"Book Pricilla Pace ($300) — let's meet up!",
-        chat_reply_crib_cstr: c"Mmm say less babe. Heading right over to your crib now ;)",
-        chat_reply_club_cstr: c"Bet ;) Meet me outside Jack of Hearts in Crosstown — I'm ready.",
-    },
-    // [1] MonaLi$a (Jack of Hearts, Deep Brown/Black, cs_monalisa)
-    FappagesAd {
-        display_name: "MonaLi$a",
-        display_name_cstr: c"MonaLi$a",
-        club_name: "Jack of Hearts",
-        rate_usd: 250,
-        model_key: 0x79E5_A547_7516_F1E9, // cs_monalisa
-        outfit_id: Some(0xCEF1_74EC),      // pasties + bustier + g-string + stockings + heels
-        portrait_tex_id: PORTRAIT_MONALISA,
-        badge_tex_id: TEX_APP_ICON_DATING_SMALL,
-        pickup_pos: CLUB_JACK_OF_HEARTS_POS,
-        pickup_area_name: "The Jack of Hearts in Crosstown",
-        nude_profile: FemaleNudeProfile::stripper(NIP_DEEP_BROWN, AREO_DEEP_A, 0, ITEM_GENITALS_DEEP_BROWN),
-        headline_cstr: c"MONALI$A - 26 (Crosstown) MONEY MAKER * LATE NIGHT SPECIAL",
-        subtitle_cstr: c"Jack of Hearts  |  $250/hr  |  Outcall / Pickup  |  Text Only",
-        body_cstr: c"~g~[BOOK NOW - $250] Press ~INPUT_CELLPHONE_SELECT~ (X / A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> ESCORTS >> CROSSTOWN~s~~n~~n~Seduction Saturdays headliner at Jack of Hearts, now taking private after-hours bookings. Thick curves, silk bustier, and VIP energy from the second I walk through your door.~n~~n~~y~DONATION:~s~ $250/hr — Cash app or bills on the nightstand.~n~~n~~r~TEXT ONLY:~s~ Don't waste my time, I don't play games.",
-        chat_opening_cstr: c"Hey baby, MonaLi$a from Fappages ;) You trying to book a private session tonight?",
-        chat_resp_cstr: c"Book MonaLi$a ($250) — let's meet up!",
-        chat_reply_crib_cstr: c"On my way to your place right now baby. Leave the door unlocked ;)",
-        chat_reply_club_cstr: c"Pull up outside Jack of Hearts and I'll hop right in ;)",
-    },
-    // [2] Vicki (Delights Cabaret, Tanned Caucasian, cs_vicki — live-verified genitals!)
+    // [0] Vicki (Delights Cabaret, Tanned Caucasian, cs_vicki — live-verified genitals!)
     FappagesAd {
         display_name: "Vicki",
         display_name_cstr: c"Vicki",
@@ -244,6 +342,7 @@ pub const FAPPAGES_ADS: [FappagesAd; AD_COUNT] = [
         rate_usd: 200,
         model_key: 0x6307_3D1E_E4A0_783A, // cs_vicki
         outfit_id: Some(0x369F_D089),      // bikini + g-string + combat boots
+        look_idx: None,
         portrait_tex_id: PORTRAIT_VICKI,
         badge_tex_id: TEX_CONTACT_VICKI,
         pickup_pos: CLUB_DELIGHTS_POS,
@@ -251,13 +350,84 @@ pub const FAPPAGES_ADS: [FappagesAd; AD_COUNT] = [
         nude_profile: FemaleNudeProfile::stripper(NIP_VICKI, AREO_VICKI, STAGE_SKIN_VICKI, ITEM_GENITALS_VICKI_TAN),
         headline_cstr: c"VICKI - 24 (Port Gellhorn) ULTIMATE EXPERIENCE!! TONIGHT ONLY",
         subtitle_cstr: c"Delights Cabaret  |  $200/hr  |  Incall & Outcall  |  Verified",
-        body_cstr: c"~g~[BOOK NOW - $200] Press ~INPUT_CELLPHONE_SELECT~ (X / A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES LEONIDA >> ESCORTS >> PORT GELLHORN~s~~n~~n~Hey y'all, it's Vicki from Delights Cabaret (@VickiSings)! Off stage early tonight and looking for some fun. Sun-kissed tan, wild attitude, and I promise I'm way more fun off the pole than on it.~n~~n~~y~RATES:~s~ $200/hr | Happy to drive over to your place or meet outside Delights.~n~~n~~r~NO DRAMA — TEXT TO BOOK!~s~",
+        body_cstr: c"~g~[BOOK NOW - $200] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES LEONIDA >> ESCORTS >> PORT GELLHORN~s~~n~~n~Hey y'all, it's Vicki from Delights Cabaret (@VickiSings)! Off stage early tonight and looking for some fun. Sun-kissed tan, wild attitude, and I promise I'm way more fun off the pole than on it.~n~~n~~y~RATES:~s~ $200/hr | Happy to drive over to your place or meet outside Delights.~n~~n~~r~NO DRAMA — TEXT TO BOOK!~s~",
         chat_opening_cstr: c"Hey cutie! Vicki from Fappages / Delights Cabaret ;) Ready for the ultimate experience?",
         chat_resp_cstr: c"Book Vicki ($200) — let's meet up!",
         chat_reply_crib_cstr: c"Hell yeah! Pulling up to your crib in a minute ;)",
         chat_reply_club_cstr: c"Awesome! Come grab me right outside Delights Cabaret in Port Gellhorn.",
     },
-    // [3] Lexi Campbell (Jack of Hearts, Deep Brown/Black, cs_lexy_campbell)
+    // ---- Looks of the three verified club dancer pools (the old "Stripgirl #N" ads, named) -------
+    // The look is picked by index in the pool's own look table; her skin tone is read at runtime from
+    // the nipples piece that look wears (`FemaleNudeProfile::stripper_auto`). No portrait card exists
+    // for these looks, so the Fappages icon is the placeholder picture.
+    // [1] was Stripgirl #16
+    stripgirl!(c"Vicki's Mother", "Vicki's Mother", DELIGHTS, 84, 175,
+        c"VICKI'S MOTHER - Delights Cabaret (Port Gellhorn)", c"Delights Cabaret  |  $175/hr  |  Port Gellhorn",
+        c"~g~[BOOK NOW - $175] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> ESCORTS >> PORT GELLHORN~s~~n~~n~Last call girl at Delights Cabaret.~n~~n~~y~RATES:~s~ $175 Full Hour | Your place or pick me up outside the club.",
+        c"Hey handsome, Vicki's Mother here. Delights just closed ;)", c"Book Vicki's Mother ($175) — let's meet up!"),
+    // [2] was Stripgirl #5
+    stripgirl!(c"Tattooed Blonde Bitch in Blue", "Tattooed Blonde Bitch in Blue", DELIGHTS, 5, 150,
+        c"TATTOOED BLONDE BITCH IN BLUE - Delights Cabaret (Port Gellhorn)", c"Delights Cabaret  |  $150/hr  |  Best Deal",
+        c"~g~[BOOK NOW - $150] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> ESCORTS >> PORT GELLHORN~s~~n~~n~Delights Cabaret dancer. Cheapest hour in the county.~n~~n~~y~RATES:~s~ $150 Full Hour | Your place or pick me up outside the club.",
+        c"Hey, Tattooed Blonde Bitch in Blue from Delights. Want company?", c"Book Tattooed Blonde Bitch in Blue ($150) — let's meet up!"),
+    // [3] was Stripgirl #13
+    stripgirl!(c"Hot Cherry", "Hot Cherry", DELIGHTS, 30, 175,
+        c"HOT CHERRY - Delights Cabaret (Port Gellhorn)", c"Delights Cabaret  |  $175/hr  |  Port Gellhorn",
+        c"~g~[BOOK NOW - $175] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> ESCORTS >> PORT GELLHORN~s~~n~~n~The quiet one from Delights. Not so quiet later.~n~~n~~y~RATES:~s~ $175 Full Hour | Your place or pick me up outside the club.",
+        c"Hot Cherry, Delights Cabaret. Bored. Fix that?", c"Book Hot Cherry ($175) — let's meet up!"),
+    // [4] was Stripgirl #9
+    stripgirl!(c"Virgin Brown", "Virgin Brown", NINE, 2, 250,
+        c"VIRGIN BROWN - NINE1NINE (Downtown)", c"NINE1NINE  |  $250/hr  |  Downtown VIP",
+        c"~g~[BOOK NOW - $250] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> ESCORTS >> DOWNTOWN~s~~n~~n~NINE1NINE stage dancer. Downtown only the best.~n~~n~~y~RATES:~s~ $250 Full Hour | Your place or pick me up outside the club.",
+        c"Hola ;) Virgin Brown from NINE1NINE. Ready when you are.", c"Book Virgin Brown ($250) — let's meet up!"),
+    // [5] was Stripgirl #2
+    stripgirl!(c"Ghetto Bitch", "Ghetto Bitch", JOH, 47, 200,
+        c"GHETTO BITCH - Jack of Hearts (Crosstown)", c"Jack of Hearts  |  $200/hr  |  Outcall / Pickup",
+        c"~g~[BOOK NOW - $200] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> ESCORTS >> CROSSTOWN~s~~n~~n~Off the main stage and all yours for the hour.~n~~n~~y~RATES:~s~ $200 Full Hour | Your place or pick me up outside the club.",
+        c"Hi babe, Ghetto Bitch here. Where do you want me?", c"Book Ghetto Bitch ($200) — let's meet up!"),
+    // [6] Asian E Girl, was Malena (Jack of Hearts — Fair/Asian stage dancer, hc_stripper_joh_head_fr1_asi_005_m)
+    FappagesAd {
+        display_name: "Asian E Girl",
+        display_name_cstr: c"Asian E Girl",
+        club_name: "Jack of Hearts",
+        rate_usd: 275,
+        model_key: 0x4280_DAAF_AEE2_7BD2, // JOH main stage pool (@6f87010)
+        outfit_id: Some(0xF1A6_EE80),      // look#83 hc_stripper_joh_head_fr1_asi_005_m
+        look_idx: None,
+        portrait_tex_id: PORTRAIT_MALENA,
+        badge_tex_id: TEX_APP_ICON_DATING_SMALL,
+        pickup_pos: CLUB_JACK_OF_HEARTS_POS,
+        pickup_area_name: "The Jack of Hearts in Crosstown",
+        nude_profile: FemaleNudeProfile::stripper(NIP_FAIR_ASIAN, AREO_WARM, 0, ITEM_GENITALS_FAIR_ASIAN),
+        headline_cstr: c"ASIAN E GIRL - 23 (Crosstown) VIP DOLL",
+        subtitle_cstr: c"Jack of Hearts  |  $275/hr  |  Petite & Sweet  |  Text Only",
+        body_cstr: c"~g~[BOOK NOW - $275] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> ESCORTS >> CROSSTOWN~s~~n~~n~Silky skin, petite body, and unforgettable private dances. Off the Jack of Hearts main stage tonight for select VIP guests only.~n~~n~~y~RATES:~s~ $275/hr | Outcall or Crosstown pickup.~n~~n~~r~100% REAL — TEXT ONLY, NO GAMES.~s~",
+        chat_opening_cstr: c"Hi sweetie ;) Asian E Girl from Fappages! Ready for a VIP private session?",
+        chat_resp_cstr: c"Book Asian E Girl ($275) — let's meet up!",
+        chat_reply_crib_cstr: c"Heading over to your place now sweetie ;)",
+        chat_reply_club_cstr: c"Come pick me up outside Jack of Hearts — waiting for you!",
+    },
+    // [7] was Stripgirl #12
+    stripgirl!(c"Tattooed Redhead", "Tattooed Redhead", DELIGHTS, 22, 150,
+        c"TATTOOED REDHEAD - Delights Cabaret (Port Gellhorn)", c"Delights Cabaret  |  $150/hr  |  Port Gellhorn",
+        c"~g~[BOOK NOW - $150] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> ESCORTS >> PORT GELLHORN~s~~n~~n~Delights Cabaret, early shift. Free after dark.~n~~n~~y~RATES:~s~ $150 Full Hour | Your place or pick me up outside the club.",
+        c"Hi babe, Tattooed Redhead here, Port Gellhorn. Want me?", c"Book Tattooed Redhead ($150) — let's meet up!"),
+    // [8] was Stripgirl #3
+    stripgirl!(c"Bluehead Octopus", "Bluehead Octopus", JOH, 101, 225,
+        c"BLUEHEAD OCTOPUS - Jack of Hearts (Crosstown)", c"Jack of Hearts  |  $225/hr  |  Available Now",
+        c"~g~[BOOK NOW - $225] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> ESCORTS >> CROSSTOWN~s~~n~~n~Late shift dancer, free right now.~n~~n~~y~RATES:~s~ $225 Full Hour | Your place or pick me up outside the club.",
+        c"Hey you ;) Bluehead Octopus, just got off stage. Come get me?", c"Book Bluehead Octopus ($225) — let's meet up!"),
+    // [9] was Stripgirl #6
+    stripgirl!(c"Red Latex Hood Queen", "Red Latex Hood Queen", DELIGHTS, 38, 150,
+        c"RED LATEX HOOD QUEEN - Delights Cabaret (Port Gellhorn)", c"Delights Cabaret  |  $150/hr  |  Incall & Outcall",
+        c"~g~[BOOK NOW - $150] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> ESCORTS >> PORT GELLHORN~s~~n~~n~Small town girl, big city moves.~n~~n~~y~RATES:~s~ $150 Full Hour | Your place or pick me up outside the club.",
+        c"Hi! Red Latex Hood Queen here. Come by Delights or should I come over?", c"Book Red Latex Hood Queen ($150) — let's meet up!"),
+    // [10] was Stripgirl #14
+    stripgirl!(c"Silver Latex Hood Queen", "Silver Latex Hood Queen", DELIGHTS, 52, 175,
+        c"SILVER LATEX HOOD QUEEN - Delights Cabaret (Port Gellhorn)", c"Delights Cabaret  |  $175/hr  |  Port Gellhorn",
+        c"~g~[BOOK NOW - $175] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> ESCORTS >> PORT GELLHORN~s~~n~~n~Port Gellhorn's best kept secret.~n~~n~~y~RATES:~s~ $175 Full Hour | Your place or pick me up outside the club.",
+        c"Hey you ;) Silver Latex Hood Queen from Port Gellhorn.", c"Book Silver Latex Hood Queen ($175) — let's meet up!"),
+    // [11] Lexi Campbell (Jack of Hearts, Deep Brown/Black, cs_lexy_campbell)
     FappagesAd {
         display_name: "Lexi Campbell",
         display_name_cstr: c"Lexi Campbell",
@@ -265,6 +435,7 @@ pub const FAPPAGES_ADS: [FappagesAd; AD_COUNT] = [
         rate_usd: 250,
         model_key: 0xEF81_C48F_4BD4_0ADD, // cs_lexy_campbell
         outfit_id: Some(0x7D45_8995),      // bikini + g-string + thigh-high boots
+        look_idx: None,
         portrait_tex_id: PORTRAIT_LEXI,
         badge_tex_id: TEX_APP_ICON_DATING_SMALL,
         pickup_pos: CLUB_JACK_OF_HEARTS_POS,
@@ -272,137 +443,87 @@ pub const FAPPAGES_ADS: [FappagesAd; AD_COUNT] = [
         nude_profile: FemaleNudeProfile::stripper(NIP_DEEP_BROWN, AREO_DEEP_A, 0, ITEM_GENITALS_DEEP_BROWN),
         headline_cstr: c"FLEXY LEXY - 23 (Crosstown) SUPER FLEXIBLE * PRIVATE SHOW",
         subtitle_cstr: c"Jack of Hearts  |  $250/hr  |  Verified Pics  |  Available Now",
-        body_cstr: c"~g~[BOOK NOW - $250] Press ~INPUT_CELLPHONE_SELECT~ (X / A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> ESCORTS >> CROSSTOWN~s~~n~~n~They call me @FlexyLexy_80085 for a reason ;) Gymnastics background, thigh-high boots, and I love trying every position in the book.~n~~n~~y~RATES:~s~ $250/hr | Available NOW for outcall or Crosstown pickup.~n~~n~~r~TEXT ONLY — SERIOUS INQUIRIES ONLY!~s~",
+        body_cstr: c"~g~[BOOK NOW - $250] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> ESCORTS >> CROSSTOWN~s~~n~~n~They call me @FlexyLexy_80085 for a reason ;) Gymnastics background, thigh-high boots, and I love trying every position in the book.~n~~n~~y~RATES:~s~ $250/hr | Available NOW for outcall or Crosstown pickup.~n~~n~~r~TEXT ONLY — SERIOUS INQUIRIES ONLY!~s~",
         chat_opening_cstr: c"Heyyy ;) Lexi from Fappages! Looking for a little flexibility tonight?",
         chat_resp_cstr: c"Book Lexi Campbell ($250) — let's meet up!",
         chat_reply_crib_cstr: c"Yay! Heading straight over to your crib now babe ;)",
         chat_reply_club_cstr: c"Come scoop me outside Jack of Hearts — I'm already out front!",
     },
-    // [4] Zaria "RI RI" Luckett (Jack of Hearts, Deep Brown/Black, cs_zaria_luckett)
+    // [12] Nicole Redhead, was Nicole (Delights Cabaret — Light Caucasian stage dancer, hc_stripper_delights_head_fr1_cau_000)
     FappagesAd {
-        display_name: "Zaria",
-        display_name_cstr: c"Zaria",
-        club_name: "Jack of Hearts",
-        rate_usd: 225,
-        model_key: 0x8382_622E_1338_4057, // cs_zaria_luckett
-        outfit_id: Some(0xE3E9_9158),      // bikini + g-string + heels
-        portrait_tex_id: PORTRAIT_ZARIA,
-        badge_tex_id: TEX_APP_ICON_DATING_SMALL,
-        pickup_pos: CLUB_JACK_OF_HEARTS_POS,
-        pickup_area_name: "The Jack of Hearts in Crosstown",
-        nude_profile: FemaleNudeProfile::stripper(NIP_DEEP_BROWN, AREO_DEEP_B, 0, ITEM_GENITALS_DEEP_BROWN),
-        headline_cstr: c"ZARIA 'RI RI' - 24 (Crosstown) VIP PRIVATE * NO RUSH",
-        subtitle_cstr: c"Jack of Hearts  |  $225/hr  |  Incall & Outcall  |  New Ad",
-        body_cstr: c"~g~[BOOK NOW - $225] Press ~INPUT_CELLPHONE_SELECT~ (X / A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> ESCORTS >> CROSSTOWN~s~~n~~n~Ri Ri here — fresh off the midnight shift at Jack of Hearts and still hyped up. Clean, discreet, smells like vanilla and bad decisions.~n~~n~~y~RATES:~s~ $225/hr | Outcall to your place or pickup in Crosstown.~n~~n~~r~DISCREET GENTLEMEN ONLY — TEXT TO BOOK.~s~",
-        chat_opening_cstr: c"What's up babe, it's Ri Ri from Fappages ;) Still looking for company?",
-        chat_resp_cstr: c"Book Zaria ($225) — let's meet up!",
-        chat_reply_crib_cstr: c"Say no more, I'm pulling up to your crib right now ;)",
-        chat_reply_club_cstr: c"Meet me right outside Jack of Hearts and let's ride.",
-    },
-    // [5] Vanessa (Jack of Hearts, Olive/Latina, cs_vanessa)
-    FappagesAd {
-        display_name: "Vanessa",
-        display_name_cstr: c"Vanessa",
-        club_name: "Jack of Hearts",
-        rate_usd: 225,
-        model_key: 0xA1CB_1F3B_6345_36DA, // cs_vanessa
-        outfit_id: Some(0x1042_9C6D),      // minidress + g-string + heels
-        portrait_tex_id: PORTRAIT_VANESSA,
-        badge_tex_id: TEX_APP_ICON_DATING_SMALL,
-        pickup_pos: CLUB_JACK_OF_HEARTS_POS,
-        pickup_area_name: "The Jack of Hearts in Crosstown",
-        nude_profile: FemaleNudeProfile::stripper(NIP_OLIVE_LATINA, AREO_WARM, 0, ITEM_GENITALS_OLIVE_LATINA),
-        headline_cstr: c"SPICY LATINA VANESSA - 23 (Crosstown) 100% REAL * HOT",
-        subtitle_cstr: c"Jack of Hearts  |  $225/hr  |  Latina  |  Available Now",
-        body_cstr: c"~g~[BOOK NOW - $225] Press ~INPUT_CELLPHONE_SELECT~ (X / A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> ESCORTS >> CROSSTOWN~s~~n~~n~Hola papi ;) Vanessa here — Vice City born and raised, tight minidress, high heels, and all natural curves. Zero attitude, 100% girlfriend vibe.~n~~n~~y~RATES:~s~ $225/hr | Text me your spot or scoop me by Jack of Hearts.~n~~n~~r~NO BLOCKED CALLS — TEXT ONLY!~s~",
-        chat_opening_cstr: c"Hola papi ;) Vanessa from Fappages! Want me to come keep you warm?",
-        chat_resp_cstr: c"Book Vanessa ($225) — let's meet up!",
-        chat_reply_crib_cstr: c"Si papi ;) Heading straight to your place right now!",
-        chat_reply_club_cstr: c"Come pick me up outside Jack of Hearts papi ;)",
-    },
-    // [6] Jada Watts (Jack of Hearts, Deep Brown/Black, cs_jada_watts)
-    FappagesAd {
-        display_name: "Jada Watts",
-        display_name_cstr: c"Jada Watts",
-        club_name: "Jack of Hearts",
-        rate_usd: 200,
-        model_key: 0xFFC7_A298_FA5E_0088, // cs_jada_watts
-        outfit_id: Some(0x1E93_D4A4),      // triangle bra + swim bottom + heels
-        portrait_tex_id: PORTRAIT_JADA,
-        badge_tex_id: TEX_APP_ICON_DATING_SMALL,
-        pickup_pos: CLUB_JACK_OF_HEARTS_POS,
-        pickup_area_name: "The Jack of Hearts in Crosstown",
-        nude_profile: FemaleNudeProfile::stripper(NIP_DEEP_BROWN, AREO_DEEP_A, 0, ITEM_GENITALS_DEEP_BROWN),
-        headline_cstr: c"JADA WATTS - 22 (Crosstown) YOUNG & WILD * LATE NIGHT",
-        subtitle_cstr: c"Jack of Hearts  |  $200/hr  |  Outcall / Pickup  |  Verified",
-        body_cstr: c"~g~[BOOK NOW - $200] Press ~INPUT_CELLPHONE_SELECT~ (X / A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> ESCORTS >> CROSSTOWN~s~~n~~n~New to Fappages! Jada from Jack of Hearts — energetic, playful, and always down for a good time after my shift.~n~~n~~y~RATES:~s~ $200/hr | Outcall right to your house or Crosstown pickup.~n~~n~~r~BE RESPECTFUL — TEXT TO BOOK.~s~",
-        chat_opening_cstr: c"Hey! Jada from Fappages ;) You up for some late night fun?",
-        chat_resp_cstr: c"Book Jada Watts ($200) — let's meet up!",
-        chat_reply_crib_cstr: c"On my way over to your crib now! See you in a sec ;)",
-        chat_reply_club_cstr: c"I'm right outside Jack of Hearts — come scoop me!",
-    },
-    // [7] Malena (Jack of Hearts — Fair/Asian stage dancer, hc_stripper_joh_head_fr1_asi_005_m)
-    FappagesAd {
-        display_name: "Malena",
-        display_name_cstr: c"Malena",
-        club_name: "Jack of Hearts",
-        rate_usd: 275,
-        model_key: 0x4280_DAAF_AEE2_7BD2, // JOH main stage pool (@6f87010)
-        outfit_id: Some(0xF1A6_EE80),      // look#83 hc_stripper_joh_head_fr1_asi_005_m
-        portrait_tex_id: PORTRAIT_MALENA,
-        badge_tex_id: TEX_APP_ICON_DATING_SMALL,
-        pickup_pos: CLUB_JACK_OF_HEARTS_POS,
-        pickup_area_name: "The Jack of Hearts in Crosstown",
-        nude_profile: FemaleNudeProfile::stripper(NIP_FAIR_ASIAN, AREO_WARM, 0, ITEM_GENITALS_FAIR_ASIAN),
-        headline_cstr: c"EXOTIC ASIAN BEAUTY MALENA - 23 (Crosstown) VIP DOLL",
-        subtitle_cstr: c"Jack of Hearts  |  $275/hr  |  Petite & Sweet  |  Text Only",
-        body_cstr: c"~g~[BOOK NOW - $275] Press ~INPUT_CELLPHONE_SELECT~ (X / A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> ESCORTS >> CROSSTOWN~s~~n~~n~Silky skin, petite body, and unforgettable private dances. Off the Jack of Hearts main stage tonight for select VIP guests only.~n~~n~~y~RATES:~s~ $275/hr | Outcall or Crosstown pickup.~n~~n~~r~100% REAL — TEXT ONLY, NO GAMES.~s~",
-        chat_opening_cstr: c"Hi sweetie ;) Malena from Fappages! Ready for a VIP private session?",
-        chat_resp_cstr: c"Book Malena ($275) — let's meet up!",
-        chat_reply_crib_cstr: c"Heading over to your place now sweetie ;)",
-        chat_reply_club_cstr: c"Come pick me up outside Jack of Hearts — waiting for you!",
-    },
-    // [8] Nicole (Delights Cabaret — Light Caucasian stage dancer, hc_stripper_delights_head_fr1_cau_000)
-    FappagesAd {
-        display_name: "Nicole",
-        display_name_cstr: c"Nicole",
+        display_name: "Nicole Redhead",
+        display_name_cstr: c"Nicole Redhead",
         club_name: "Delights Cabaret",
         rate_usd: 180,
         model_key: 0x56B0_67BC_55B5_3E42, // Delights main stage pool (@70ec010)
         outfit_id: Some(0x893F_BE0E),      // look#20 hc_stripper_delights_head_fr1_cau_000
+        look_idx: None,
         portrait_tex_id: PORTRAIT_NICOLE,
         badge_tex_id: TEX_CONTACT_NICOLE,
         pickup_pos: CLUB_DELIGHTS_POS,
         pickup_area_name: "Delights Cabaret in Port Gellhorn",
         nude_profile: FemaleNudeProfile::stripper(NIP_LIGHT_CAU, AREO_VICKI, 0, ITEM_GENITALS_LIGHT_CAU),
-        headline_cstr: c"NICOLE - 25 (Port Gellhorn) GIRL NEXT DOOR * AFTER HOURS",
+        headline_cstr: c"NICOLE REDHEAD - 25 (Port Gellhorn) GIRL NEXT DOOR * AFTER HOURS",
         subtitle_cstr: c"Delights Cabaret  |  $180/hr  |  Best Deal  |  Available Now",
-        body_cstr: c"~g~[BOOK NOW - $180] Press ~INPUT_CELLPHONE_SELECT~ (X / A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES LEONIDA >> ESCORTS >> PORT GELLHORN~s~~n~~n~Sweet face, naughty mind ;) Dancer at Delights Cabaret looking to unwind with a cool guy tonight. Best rates in Leonida and zero clock-watching.~n~~n~~y~RATES:~s~ $180/hr | Outcall to your crib or meet me at Delights.~n~~n~~r~TEXT ONLY — SERIOUS GUYS ONLY!~s~",
-        chat_opening_cstr: c"Hey! Nicole from Fappages ;) Saw you clicked my ad — wanna hang out?",
-        chat_resp_cstr: c"Book Nicole ($180) — let's meet up!",
+        body_cstr: c"~g~[BOOK NOW - $180] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES LEONIDA >> ESCORTS >> PORT GELLHORN~s~~n~~n~Sweet face, naughty mind ;) Dancer at Delights Cabaret looking to unwind with a cool guy tonight. Best rates in Leonida and zero clock-watching.~n~~n~~y~RATES:~s~ $180/hr | Outcall to your crib or meet me at Delights.~n~~n~~r~TEXT ONLY — SERIOUS GUYS ONLY!~s~",
+        chat_opening_cstr: c"Hey! Nicole Redhead from Fappages ;) Saw you clicked my ad — wanna hang out?",
+        chat_resp_cstr: c"Book Nicole Redhead ($180) — let's meet up!",
         chat_reply_crib_cstr: c"On my way to your place now! See you in a few ;)",
         chat_reply_club_cstr: c"Come grab me outside Delights Cabaret in Port Gellhorn!",
     },
-    // [9] Serena (NINE1NINE — Olive/Latina stage dancer, hc_stripper_nine1nine_head_fr1_lat_007)
+    // [13] was Stripgirl #15
+    stripgirl!(c"Black Tattooed Goth", "Black Tattooed Goth", DELIGHTS, 77, 150,
+        c"BLACK TATTOOED GOTH - Delights Cabaret (Port Gellhorn)", c"Delights Cabaret  |  $150/hr  |  Port Gellhorn",
+        c"~g~[BOOK NOW - $150] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> ESCORTS >> PORT GELLHORN~s~~n~~n~Delights dancer looking for a ride out of town.~n~~n~~y~RATES:~s~ $150 Full Hour | Your place or pick me up outside the club.",
+        c"Black Tattooed Goth here. Come get me out of Port Gellhorn?", c"Book Black Tattooed Goth ($150) — let's meet up!"),
+    // [14] Viper (VISF+ 3.0.7): a woman of the story (`cs_viper`), in her own look from the game
+    // (look 0 of her model: what the story dresses her in, her tattoos with it). No portrait card
+    // exists for her: the Fappages icon. Her skin tone comes from her head (`refine_tone`).
     FappagesAd {
-        display_name: "Serena",
-        display_name_cstr: c"Serena",
-        club_name: "NINE1NINE",
-        rate_usd: 350,
-        model_key: 0xE40E_6405_A4E8_DE3C, // NINE1NINE Latina stage pool (@731e010)
-        outfit_id: Some(0x9F7C_D4AD),      // hc_stripper_nine1nine_head_fr1_lat_007
-        portrait_tex_id: PORTRAIT_SERENA,
+        display_name: "Viper",
+        display_name_cstr: c"Viper",
+        club_name: "Private",
+        rate_usd: 300,
+        model_key: VIPER_MODEL_KEY,
+        outfit_id: None,
+        look_idx: Some(0),
+        portrait_tex_id: PORTRAIT_PLACEHOLDER,
         badge_tex_id: TEX_APP_ICON_DATING_SMALL,
         pickup_pos: CLUB_NINE1NINE_POS,
         pickup_area_name: "NINE1NINE in Downtown Vice City",
-        nude_profile: FemaleNudeProfile::stripper(NIP_OLIVE_LATINA, AREO_WARM, 0, ITEM_GENITALS_OLIVE_LATINA),
-        headline_cstr: c"NINE1NINE VIP MODEL SERENA - 24 (Downtown) LUXURY ESCORT",
-        subtitle_cstr: c"NINE1NINE  |  $350/hr  |  Downtown VIP  |  Verified",
-        body_cstr: c"~g~[BOOK NOW - $350] Press ~INPUT_CELLPHONE_SELECT~ (X / A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> ESCORTS >> DOWNTOWN~s~~n~~n~Downtown's finest from NINE1NINE. High-end Latina stunner for gentlemen who appreciate class in public and absolute filth behind closed doors.~n~~n~~y~DONATION:~s~ $350/hr | Private outcall OR Downtown pickup at NINE1NINE.~n~~n~~r~HIGH ROLLERS ONLY — TEXT TO BOOK.~s~",
-        chat_opening_cstr: c"Hey babe ;) Serena from NINE1NINE / Fappages. Ready for a luxury night?",
-        chat_resp_cstr: c"Book Serena ($350) — let's meet up!",
-        chat_reply_crib_cstr: c"My driver is dropping me at your place now babe ;)",
-        chat_reply_club_cstr: c"Pull up outside NINE1NINE Downtown — I'll step right out.",
+        nude_profile: FemaleNudeProfile::stripper_auto(NIP_LIGHT_CAU, AREO_VICKI, ITEM_GENITALS_LIGHT_CAU),
+        headline_cstr: c"VIPER (Downtown) INKED, DANGEROUS & DISCREET",
+        subtitle_cstr: c"Private  |  $300/hr  |  Incall & Outcall  |  Tattooed",
+        body_cstr: c"~g~[BOOK NOW - $300] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> PRIVATE >> DOWNTOWN~s~~n~~n~They call me Viper. Ink all over, a bite to match, and I don't do boring.~n~~n~~y~RATES:~s~ $300/hr | I come to you, or pick me up outside NINE1NINE.~n~~n~~r~TEXT ONLY - NO TIME WASTERS.~s~",
+        chat_opening_cstr: c"Viper here. You found my ad... brave. Your place or Downtown?",
+        chat_resp_cstr: c"Book Viper ($300) — let's meet up!",
+        chat_reply_crib_cstr: c"On my way. Don't make me wait ;)",
+        chat_reply_club_cstr: c"Pull up outside NINE1NINE Downtown. I'll find you.",
+    },
+    // [15] Kat of the Pester app, named "Kat Pregnant" on Fappages (her Pester card stays "Kat").
+    pester_ad!(4, "Kat Pregnant", 200),
+    // [16] Lucia (VISF+ 1.0.7): Jason's girl, called like every other ad, for free. She comes in
+    // the look of her model and gets her story look on top once it was copied (`lucia_look`).
+    FappagesAd {
+        display_name: "Lucia",
+        display_name_cstr: c"Lucia",
+        club_name: "Private",
+        rate_usd: 0,
+        model_key: crate::rva::LUCIA_MODEL_KEY,
+        outfit_id: None,
+        look_idx: Some(0),
+        portrait_tex_id: TEX_CONTACT_LUCIA,
+        badge_tex_id: TEX_CONTACT_LUCIA,
+        pickup_pos: crate::pester::SPOT_OCEAN_BEACH_POS,
+        pickup_area_name: "Ocean Beach",
+        nude_profile: FemaleNudeProfile::lucia_default(),
+        headline_cstr: c"LUCIA (Vice City) NO RATE, NO CLOCK - JUST CALL ME",
+        subtitle_cstr: c"Private  |  FREE  |  Incall & Outcall  |  Your girl",
+        body_cstr: c"~g~[CALL LUCIA - FREE] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text Her!~s~~n~~n~~b~FAPPAGES LEONIDA >> PRIVATE >> VICE CITY~s~~n~~n~It's Lucia. You don't need an ad to find me, but here I am anyway. Text me and I'll come to you, or meet me at Ocean Beach.~n~~n~~y~RATES:~s~ Free. Always.~n~~n~~r~JUST TEXT ME!~s~",
+        chat_opening_cstr: c"Hey you. Miss me already? ;)",
+        chat_resp_cstr: c"Call Lucia (free) — come over!",
+        chat_reply_crib_cstr: c"On my way to you ;)",
+        chat_reply_club_cstr: c"Meet me at Ocean Beach.",
     },
 ];
 
@@ -422,7 +543,26 @@ const TEX_MALE_JUICY: u64 = 0x8354_75D2_46C0_D639; // contact_jalen
 const TEX_MALE_TIPDOLLAZ: u64 = 0x9C05_25B9_1669_3BEA; // contact_tyrone
 const TEX_MALE_ROCCO: u64 = 0xAAE0_F496_7225_2FDD; // contact_vinny
 
-pub const FAPPAGES_MALE_ADS: [FappagesAd; AD_COUNT] = [
+/// The male escorts of Lucia's "Men's Edition" (upstream VISF 0.1.9).
+pub const MALE_AD_COUNT: usize = 10;
+
+/// Pure: the phone's ad list has `AD_COUNT` places (16, for Jason's girls) and is
+/// built once, so Lucia's list fills them with her `MALE_AD_COUNT` escorts in turn (place `i`
+/// shows escort `i % MALE_AD_COUNT`).
+const fn cycle_male<T: Copy>(list: [T; MALE_AD_COUNT]) -> [T; AD_COUNT] {
+    let mut out = [list[0]; AD_COUNT];
+    let mut i = 0;
+    while i < AD_COUNT {
+        out[i] = list[i % MALE_AD_COUNT];
+        i += 1;
+    }
+    out
+}
+
+/// Lucia's ad list, `AD_COUNT` places long (see `cycle_male`).
+pub const FAPPAGES_MALE_ADS: [FappagesAd; AD_COUNT] = cycle_male(FAPPAGES_MALE_AD_LIST);
+
+const FAPPAGES_MALE_AD_LIST: [FappagesAd; MALE_AD_COUNT] = [
     // [0] Mario — `cs_mario_the_dancer` (`mr1_lat`, 11 outfits, canonical male stripper)
     FappagesAd {
         display_name: "Mario",
@@ -431,6 +571,7 @@ pub const FAPPAGES_MALE_ADS: [FappagesAd; AD_COUNT] = [
         rate_usd: 250,
         model_key: 0x3197_48DE_90CE_237C, // cs_mario_the_dancer (@38af010)
         outfit_id: None,
+        look_idx: None,
         portrait_tex_id: TEX_MALE_MARIO,
         badge_tex_id: TEX_APP_ICON_DATING_SMALL,
         pickup_pos: CLUB_NINE1NINE_POS,
@@ -438,7 +579,7 @@ pub const FAPPAGES_MALE_ADS: [FappagesAd; AD_COUNT] = [
         nude_profile: FemaleNudeProfile::lucia_default(),
         headline_cstr: c"*** MARIO THE DANCER *** NINE1NINE HEADLINER - LATINO STUD",
         subtitle_cstr: c"NINE1NINE  |  $250/hr  |  Incall & Outcall  |  Verified",
-        body_cstr: c"~g~[BOOK NOW - $250] Press ~INPUT_CELLPHONE_SELECT~ (X / A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> MEN >> DOWNTOWN~s~~n~~n~Vice City's #1 Latino stage dancer from NINE1NINE. Private lap dances, strong hands, and all-night stamina for ladies who know what they want.~n~~n~~y~DONATION:~s~ $250/hr | Private outcall to your crib OR Downtown pickup outside NINE1NINE.~n~~n~~r~LADIES ONLY — TEXT TO BOOK.~s~",
+        body_cstr: c"~g~[BOOK NOW - $250] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> MEN >> DOWNTOWN~s~~n~~n~Vice City's #1 Latino stage dancer from NINE1NINE. Private lap dances, strong hands, and all-night stamina for ladies who know what they want.~n~~n~~y~DONATION:~s~ $250/hr | Private outcall to your crib OR Downtown pickup outside NINE1NINE.~n~~n~~r~LADIES ONLY — TEXT TO BOOK.~s~",
         chat_opening_cstr: c"Hola mami ;) Mario from NINE1NINE / Fappages. Want a private show tonight?",
         chat_resp_cstr: c"Book Mario ($250) — come over!",
         chat_reply_crib_cstr: c"Grabbing my jacket now mami — walking right up to your place ;)",
@@ -452,6 +593,7 @@ pub const FAPPAGES_MALE_ADS: [FappagesAd; AD_COUNT] = [
         rate_usd: 225,
         model_key: 0x97EB_860B_08D7_BFB4, // cs_lance_the_dancer (@37b7010)
         outfit_id: None,
+        look_idx: None,
         portrait_tex_id: TEX_MALE_LANCE,
         badge_tex_id: TEX_APP_ICON_DATING_SMALL,
         pickup_pos: CLUB_NINE1NINE_POS,
@@ -459,7 +601,7 @@ pub const FAPPAGES_MALE_ADS: [FappagesAd; AD_COUNT] = [
         nude_profile: FemaleNudeProfile::lucia_default(),
         headline_cstr: c"LANCE - 27 (Downtown) MALE STRIPPER & PRIVATE ENTERTAINER",
         subtitle_cstr: c"NINE1NINE  |  $225/hr  |  Outcall / Pickup  |  Verified",
-        body_cstr: c"~g~[BOOK NOW - $225] Press ~INPUT_CELLPHONE_SELECT~ (X / A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> MEN >> DOWNTOWN~s~~n~~n~VIP male dancer off shift from NINE1NINE. Built, attentive, and down for private house calls anywhere in Leonida.~n~~n~~y~DONATION:~s~ $225/hr | Straight to your place OR scoop me at NINE1NINE.~n~~n~~r~SERIOUS INQUIRIES — TEXT ONLY.~s~",
+        body_cstr: c"~g~[BOOK NOW - $225] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> MEN >> DOWNTOWN~s~~n~~n~VIP male dancer off shift from NINE1NINE. Built, attentive, and down for private house calls anywhere in Leonida.~n~~n~~y~DONATION:~s~ $225/hr | Straight to your place OR scoop me at NINE1NINE.~n~~n~~r~SERIOUS INQUIRIES — TEXT ONLY.~s~",
         chat_opening_cstr: c"Hey gorgeous ;) Lance from Fappages. Ready to unwind after my set?",
         chat_resp_cstr: c"Book Lance ($225) — let's meet up!",
         chat_reply_crib_cstr: c"On my way to your door right now babe ;)",
@@ -473,6 +615,7 @@ pub const FAPPAGES_MALE_ADS: [FappagesAd; AD_COUNT] = [
         rate_usd: 200,
         model_key: 0x67BD_B9CC_6A2F_38BD, // cs_lucky_the_dancer (@3857010)
         outfit_id: None,
+        look_idx: None,
         portrait_tex_id: TEX_MALE_LUCKY,
         badge_tex_id: TEX_APP_ICON_DATING_SMALL,
         pickup_pos: CLUB_DELIGHTS_POS,
@@ -480,7 +623,7 @@ pub const FAPPAGES_MALE_ADS: [FappagesAd; AD_COUNT] = [
         nude_profile: FemaleNudeProfile::lucia_default(),
         headline_cstr: c"LUCKY - 25 (Port Gellhorn) DELIGHTS MALE DANCER - NO RUSH",
         subtitle_cstr: c"Delights Cabaret  |  $200/hr  |  Incall & Outcall  |  Verified",
-        body_cstr: c"~g~[BOOK NOW - $200] Press ~INPUT_CELLPHONE_SELECT~ (X / A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> MEN >> PORT GELLHORN~s~~n~~n~They call me Lucky for a reason ;) Main-stage dancer from Delights Cabaret. Slow hands, zero rush, and guaranteed to leave you breathless.~n~~n~~y~DONATION:~s~ $200/hr | Outcall to your crib OR Delights pickup.~n~~n~~r~100% REAL — TEXT TO BOOK.~s~",
+        body_cstr: c"~g~[BOOK NOW - $200] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> MEN >> PORT GELLHORN~s~~n~~n~They call me Lucky for a reason ;) Main-stage dancer from Delights Cabaret. Slow hands, zero rush, and guaranteed to leave you breathless.~n~~n~~y~DONATION:~s~ $200/hr | Outcall to your crib OR Delights pickup.~n~~n~~r~100% REAL — TEXT TO BOOK.~s~",
         chat_opening_cstr: c"Hey mamacita ;) Lucky from Delights / Fappages. Ready to get lucky?",
         chat_resp_cstr: c"Book Lucky ($200) — let's hang out!",
         chat_reply_crib_cstr: c"Heading right over to your place now ;)",
@@ -494,6 +637,7 @@ pub const FAPPAGES_MALE_ADS: [FappagesAd; AD_COUNT] = [
         rate_usd: 300,
         model_key: 0x7412_52EF_7531_1613, // cs_hotel_playboy (@364b010)
         outfit_id: None,
+        look_idx: None,
         portrait_tex_id: TEX_MALE_ANDRE,
         badge_tex_id: TEX_APP_ICON_DATING_SMALL,
         pickup_pos: CLUB_SHORE_CLUB_POS,
@@ -501,7 +645,7 @@ pub const FAPPAGES_MALE_ADS: [FappagesAd; AD_COUNT] = [
         nude_profile: FemaleNudeProfile::lucia_default(),
         headline_cstr: c"ANDRE - 28 (Shore Club) LUXURY HOTEL PLAYBOY & ESCORT",
         subtitle_cstr: c"Shore Club  |  $300/hr  |  VIP Companion  |  Verified",
-        body_cstr: c"~g~[BOOK NOW - $300] Press ~INPUT_CELLPHONE_SELECT~ (X / A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> MEN >> SHORE CLUB~s~~n~~n~Upscale Vice Beach playboy & VIP companion. Smooth talker in public, completely devoted to your pleasure in private.~n~~n~~y~DONATION:~s~ $300/hr | Private outcall OR Shore Club pickup.~n~~n~~r~DISCREET LADIES ONLY — TEXT TO BOOK.~s~",
+        body_cstr: c"~g~[BOOK NOW - $300] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> MEN >> SHORE CLUB~s~~n~~n~Upscale Vice Beach playboy & VIP companion. Smooth talker in public, completely devoted to your pleasure in private.~n~~n~~y~DONATION:~s~ $300/hr | Private outcall OR Shore Club pickup.~n~~n~~r~DISCREET LADIES ONLY — TEXT TO BOOK.~s~",
         chat_opening_cstr: c"Hey beautiful ;) Andre from Shore Club / Fappages. Looking for a VIP night?",
         chat_resp_cstr: c"Book Andre ($300) — come spend the night!",
         chat_reply_crib_cstr: c"On my way to your place now — leave the door unlocked ;)",
@@ -515,6 +659,7 @@ pub const FAPPAGES_MALE_ADS: [FappagesAd; AD_COUNT] = [
         rate_usd: 150,
         model_key: 0x2A48_446C_69F9_D5FA, // cs_naked_john (@3947010)
         outfit_id: None,
+        look_idx: None,
         portrait_tex_id: TEX_MALE_JOHN,
         badge_tex_id: TEX_APP_ICON_DATING_SMALL,
         pickup_pos: CLUB_DELIGHTS_POS,
@@ -522,7 +667,7 @@ pub const FAPPAGES_MALE_ADS: [FappagesAd; AD_COUNT] = [
         nude_profile: FemaleNudeProfile::lucia_default(),
         headline_cstr: c"WILD JOHN - 29 (Port Gellhorn) EXHIBITIONIST & FULL SERVICE",
         subtitle_cstr: c"Delights Cabaret  |  $150/hr  |  Outcall / Pickup  |  New Ad",
-        body_cstr: c"~g~[BOOK NOW - $150] Press ~INPUT_CELLPHONE_SELECT~ (X / A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> MEN >> PORT GELLHORN~s~~n~~n~No shyness, no limits. Ready to drop everything the second I walk through your door.~n~~n~~y~DONATION:~s~ $150/hr | Direct to your crib OR Delights pickup.~n~~n~~r~TEXT TO BOOK.~s~",
+        body_cstr: c"~g~[BOOK NOW - $150] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> MEN >> PORT GELLHORN~s~~n~~n~No shyness, no limits. Ready to drop everything the second I walk through your door.~n~~n~~y~DONATION:~s~ $150/hr | Direct to your crib OR Delights pickup.~n~~n~~r~TEXT TO BOOK.~s~",
         chat_opening_cstr: c"Hey ;) John from Fappages. You ready for zero clothes and zero limits?",
         chat_resp_cstr: c"Book John ($150) — get over here!",
         chat_reply_crib_cstr: c"Already walking up to your place ;)",
@@ -536,6 +681,7 @@ pub const FAPPAGES_MALE_ADS: [FappagesAd; AD_COUNT] = [
         rate_usd: 275,
         model_key: 0xFC9A_0835_7559_795F, // cs_giorgio_gallo (@35ce010)
         outfit_id: None,
+        look_idx: None,
         portrait_tex_id: TEX_MALE_GIORGIO,
         badge_tex_id: TEX_APP_ICON_DATING_SMALL,
         pickup_pos: CLUB_SHORE_CLUB_POS,
@@ -543,7 +689,7 @@ pub const FAPPAGES_MALE_ADS: [FappagesAd; AD_COUNT] = [
         nude_profile: FemaleNudeProfile::lucia_default(),
         headline_cstr: c"GIORGIO - 31 (Shore Club) ITALIAN CHARMER - PASSIONATE NIGHTS",
         subtitle_cstr: c"Shore Club  |  $275/hr  |  Incall & Outcall  |  Verified",
-        body_cstr: c"~g~[BOOK NOW - $275] Press ~INPUT_CELLPHONE_SELECT~ (X / A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> MEN >> SHORE CLUB~s~~n~~n~Old-school Italian charm with a filthy streak. I love taking my time and making sure you finish first.~n~~n~~y~DONATION:~s~ $275/hr | Outcall to your place OR Shore Club pickup.~n~~n~~r~TEXT ONLY.~s~",
+        body_cstr: c"~g~[BOOK NOW - $275] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> MEN >> SHORE CLUB~s~~n~~n~Old-school Italian charm with a filthy streak. I love taking my time and making sure you finish first.~n~~n~~y~DONATION:~s~ $275/hr | Outcall to your place OR Shore Club pickup.~n~~n~~r~TEXT ONLY.~s~",
         chat_opening_cstr: c"Ciao bella ;) Giorgio from Fappages. Ready to be treated right?",
         chat_resp_cstr: c"Book Giorgio ($275) — come over!",
         chat_reply_crib_cstr: c"On my way to your door right now bella ;)",
@@ -557,6 +703,7 @@ pub const FAPPAGES_MALE_ADS: [FappagesAd; AD_COUNT] = [
         rate_usd: 240,
         model_key: 0x8137_9303_F4EC_ADD1, // cs_omar_dawoud (@39b3010)
         outfit_id: None,
+        look_idx: None,
         portrait_tex_id: TEX_MALE_OMAR,
         badge_tex_id: TEX_APP_ICON_DATING_SMALL,
         pickup_pos: CLUB_NINE1NINE_POS,
@@ -564,7 +711,7 @@ pub const FAPPAGES_MALE_ADS: [FappagesAd; AD_COUNT] = [
         nude_profile: FemaleNudeProfile::lucia_default(),
         headline_cstr: c"OMAR - 28 (Downtown) TALL, DARK & HANDSOME VIP ESCORT",
         subtitle_cstr: c"NINE1NINE  |  $240/hr  |  Outcall / Pickup  |  Verified",
-        body_cstr: c"~g~[BOOK NOW - $240] Press ~INPUT_CELLPHONE_SELECT~ (X / A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> MEN >> DOWNTOWN~s~~n~~n~Tall, charismatic, and always down for late-night Downtown calls. No drama, pure chemistry.~n~~n~~y~DONATION:~s~ $240/hr | Outcall to your crib OR NINE1NINE pickup.~n~~n~~r~DISCREET — TEXT TO BOOK.~s~",
+        body_cstr: c"~g~[BOOK NOW - $240] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> MEN >> DOWNTOWN~s~~n~~n~Tall, charismatic, and always down for late-night Downtown calls. No drama, pure chemistry.~n~~n~~y~DONATION:~s~ $240/hr | Outcall to your crib OR NINE1NINE pickup.~n~~n~~r~DISCREET — TEXT TO BOOK.~s~",
         chat_opening_cstr: c"Hey gorgeous ;) Omar from Fappages. Free for a private night?",
         chat_resp_cstr: c"Book Omar ($240) — let's link up!",
         chat_reply_crib_cstr: c"Heading over to your crib now ;)",
@@ -578,6 +725,7 @@ pub const FAPPAGES_MALE_ADS: [FappagesAd; AD_COUNT] = [
         rate_usd: 175,
         model_key: 0x866A_F8FD_D10E_B866, // cs_sweat_juicy (@3bb7010)
         outfit_id: None,
+        look_idx: None,
         portrait_tex_id: TEX_MALE_JUICY,
         badge_tex_id: TEX_APP_ICON_DATING_SMALL,
         pickup_pos: CLUB_JACK_OF_HEARTS_POS,
@@ -585,7 +733,7 @@ pub const FAPPAGES_MALE_ADS: [FappagesAd; AD_COUNT] = [
         nude_profile: FemaleNudeProfile::lucia_default(),
         headline_cstr: c"SWEAT JUICY - 26 (Crosstown) ALL NIGHT PARTY BOY",
         subtitle_cstr: c"The Jack of Hearts  |  $175/hr  |  Outcall / Pickup  |  New Ad",
-        body_cstr: c"~g~[BOOK NOW - $175] Press ~INPUT_CELLPHONE_SELECT~ (X / A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> MEN >> CROSSTOWN~s~~n~~n~High energy, zero inhibitions, and ready to go all night. Catch me outside Jack of Hearts or invite me straight to your place.~n~~n~~y~DONATION:~s~ $175/hr | Crosstown pickup OR outcall.~n~~n~~r~TEXT ONLY.~s~",
+        body_cstr: c"~g~[BOOK NOW - $175] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> MEN >> CROSSTOWN~s~~n~~n~High energy, zero inhibitions, and ready to go all night. Catch me outside Jack of Hearts or invite me straight to your place.~n~~n~~y~DONATION:~s~ $175/hr | Crosstown pickup OR outcall.~n~~n~~r~TEXT ONLY.~s~",
         chat_opening_cstr: c"Yo sexy ;) Juicy from Fappages. Ready to turn up tonight?",
         chat_resp_cstr: c"Book Juicy ($175) — come through!",
         chat_reply_crib_cstr: c"Pulling up to your crib right now ;)",
@@ -599,6 +747,7 @@ pub const FAPPAGES_MALE_ADS: [FappagesAd; AD_COUNT] = [
         rate_usd: 325,
         model_key: 0xBB81_32D8_0F85_861B, // cs_dj_tipdollaz (@3461010)
         outfit_id: None,
+        look_idx: None,
         portrait_tex_id: TEX_MALE_TIPDOLLAZ,
         badge_tex_id: TEX_APP_ICON_DATING_SMALL,
         pickup_pos: CLUB_JACK_OF_HEARTS_POS,
@@ -606,7 +755,7 @@ pub const FAPPAGES_MALE_ADS: [FappagesAd; AD_COUNT] = [
         nude_profile: FemaleNudeProfile::lucia_default(),
         headline_cstr: c"DJ TIPDOLLAZ - 29 (Crosstown) VIP AFTERHOURS COMPANION",
         subtitle_cstr: c"The Jack of Hearts  |  $325/hr  |  VIP Afterhours  |  Verified",
-        body_cstr: c"~g~[BOOK NOW - $325] Press ~INPUT_CELLPHONE_SELECT~ (X / A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> MEN >> CROSSTOWN~s~~n~~n~Club DJ & VIP afterhours specialist. When the booth shuts down, the real party starts at your place.~n~~n~~y~DONATION:~s~ $325/hr | Private outcall OR Jack of Hearts pickup.~n~~n~~r~VIP ONLY — TEXT TO BOOK.~s~",
+        body_cstr: c"~g~[BOOK NOW - $325] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> MEN >> CROSSTOWN~s~~n~~n~Club DJ & VIP afterhours specialist. When the booth shuts down, the real party starts at your place.~n~~n~~y~DONATION:~s~ $325/hr | Private outcall OR Jack of Hearts pickup.~n~~n~~r~VIP ONLY — TEXT TO BOOK.~s~",
         chat_opening_cstr: c"What's good shawty ;) TipDollaz from Jack of Hearts. Ready for afterhours?",
         chat_resp_cstr: c"Book TipDollaz ($325) — slide through!",
         chat_reply_crib_cstr: c"Leaving the booth now — headed straight to your crib ;)",
@@ -620,6 +769,7 @@ pub const FAPPAGES_MALE_ADS: [FappagesAd; AD_COUNT] = [
         rate_usd: 180,
         model_key: 0x96D9_2D9F_2D39_D637, // cs_delights_bouncer (@3417010)
         outfit_id: None,
+        look_idx: None,
         portrait_tex_id: TEX_MALE_ROCCO,
         badge_tex_id: TEX_APP_ICON_DATING_SMALL,
         pickup_pos: CLUB_DELIGHTS_POS,
@@ -627,7 +777,7 @@ pub const FAPPAGES_MALE_ADS: [FappagesAd; AD_COUNT] = [
         nude_profile: FemaleNudeProfile::lucia_default(),
         headline_cstr: c"ROCCO - 33 (Port Gellhorn) BIG CLUB BOUNCER - ROUGH & READY",
         subtitle_cstr: c"Delights Cabaret  |  $180/hr  |  Outcall / Pickup  |  Verified",
-        body_cstr: c"~g~[BOOK NOW - $180] Press ~INPUT_CELLPHONE_SELECT~ (X / A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> MEN >> PORT GELLHORN~s~~n~~n~6'3\" Delights Cabaret head bouncer off the clock. Strong enough to pick you up against any wall.~n~~n~~y~DONATION:~s~ $180/hr | Outcall to your crib OR Delights pickup.~n~~n~~r~TEXT TO BOOK.~s~",
+        body_cstr: c"~g~[BOOK NOW - $180] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Text & Book!~s~~n~~n~~b~FAPPAGES VICE CITY >> MEN >> PORT GELLHORN~s~~n~~n~6'3\" Delights Cabaret head bouncer off the clock. Strong enough to pick you up against any wall.~n~~n~~y~DONATION:~s~ $180/hr | Outcall to your crib OR Delights pickup.~n~~n~~r~TEXT TO BOOK.~s~",
         chat_opening_cstr: c"Hey ;) Rocco from Delights. Shift just ended — want some big company?",
         chat_resp_cstr: c"Book Rocco ($180) — come over!",
         chat_reply_crib_cstr: c"Headed right up to your place now ;)",
@@ -635,7 +785,9 @@ pub const FAPPAGES_MALE_ADS: [FappagesAd; AD_COUNT] = [
     },
 ];
 
-const FAPPAGES_MALE_NUDE_PROFILES: [MaleNudeProfile; AD_COUNT] = [
+const FAPPAGES_MALE_NUDE_PROFILES: [MaleNudeProfile; AD_COUNT] = cycle_male(FAPPAGES_MALE_NUDE_PROFILE_LIST);
+
+const FAPPAGES_MALE_NUDE_PROFILE_LIST: [MaleNudeProfile; MALE_AD_COUNT] = [
     MaleNudeProfile::tan_latino(),  // [0] Mario
     MaleNudeProfile::caucasian(),   // [1] Lance
     MaleNudeProfile::tan_latino(),  // [2] Lucky
@@ -653,7 +805,27 @@ const FAPPAGES_MALE_NUDE_PROFILES: [MaleNudeProfile; AD_COUNT] = [
 // Row 0 = Lucia's Own Live Incall Listing; Rows 1..9 = 9 Verified Male Clients Requesting Lucia
 // =================================================================================================
 
-pub const FAPPAGES_LUCIA_CLIENT_ADS: [FappagesAd; AD_COUNT] = [
+/// Her own listing and the nine clients.
+const CLIENT_AD_COUNT: usize = 10;
+
+/// Pure: the phone's list has `AD_COUNT` places (see `cycle_male`): her own listing stands once, at
+/// the top, and the nine clients fill the rest in turn.
+const fn cycle_clients<T: Copy>(list: [T; CLIENT_AD_COUNT]) -> [T; AD_COUNT] {
+    let mut out = [list[0]; AD_COUNT];
+    let mut i = 1;
+    while i < AD_COUNT {
+        out[i] = list[1 + (i - 1) % (CLIENT_AD_COUNT - 1)];
+        i += 1;
+    }
+    out
+}
+
+pub const FAPPAGES_LUCIA_CLIENT_ADS: [FappagesAd; AD_COUNT] = cycle_clients(FAPPAGES_LUCIA_CLIENT_AD_LIST);
+const FAPPAGES_LUCIA_CLIENT_PROFILES: [MaleNudeProfile; AD_COUNT] = cycle_clients(FAPPAGES_LUCIA_CLIENT_PROFILE_LIST);
+const FAPPAGES_LUCIA_CLIENT_KINDS: [ClientRequestKind; AD_COUNT] = cycle_clients(FAPPAGES_LUCIA_CLIENT_KIND_LIST);
+const FAPPAGES_LUCIA_CLIENT_VIP_RATES: [u32; AD_COUNT] = cycle_clients(FAPPAGES_LUCIA_CLIENT_VIP_RATE_LIST);
+
+const FAPPAGES_LUCIA_CLIENT_AD_LIST: [FappagesAd; CLIENT_AD_COUNT] = [
     // [0] HERO CARD — Lucia's Own Live Fappages Incall Listing (opens native listing tier modal!)
     FappagesAd {
         display_name: "My Listing",
@@ -667,6 +839,7 @@ pub const FAPPAGES_LUCIA_CLIENT_ADS: [FappagesAd; AD_COUNT] = [
         pickup_pos: LUCIA_APARTMENT_POS,
         pickup_area_name: "your Crosstown Apartment",
         nude_profile: FemaleNudeProfile::lucia_default(),
+        look_idx: None,
         headline_cstr: c"YOUR AD IS LIVE — LUCIA'S INCALL LISTING (STANDARD $250-$450)",
         subtitle_cstr: c"ONLINE  |  Apartment Pole, Lap Dance & VIP  |  Press A to Manage",
         body_cstr: c"~g~[MANAGE LISTING] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Change Rates or Pause Ad!~s~~n~~n~~b~FAPPAGES VICE CITY >> MY ESCORT LISTING >> INCALL~s~~n~~n~Your private incall ad is currently ~g~ONLINE~s~. Scroll down to view 9 verified male clients requesting private apartment pole shows (with live 3D cash tips!), private couch lap dances, and full VIP sessions.~n~~n~~y~HOW IT WORKS:~s~ Open any client request below, accept him on WhatUp!, let him walk into your apartment, then hit your stripper pole, couch, or bed to earn real cash!",
@@ -688,6 +861,7 @@ pub const FAPPAGES_LUCIA_CLIENT_ADS: [FappagesAd; AD_COUNT] = [
         pickup_pos: LUCIA_APARTMENT_POS,
         pickup_area_name: "your apartment",
         nude_profile: FemaleNudeProfile::lucia_default(),
+        look_idx: None,
         headline_cstr: c"MATEO (31) — PRIVATE POLE SHOW AT YOUR APT (+$250 + TIPS)",
         subtitle_cstr: c"Request: Pole Dance  |  Pays +$250 + 3D Cash Tips  |  Ready Now",
         body_cstr: c"~g~[ACCEPT CLIENT — EARN +$250 + TIPS] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Reply on WhatUp!~s~~n~~n~~b~INCOMING REQUEST >> PRIVATE APARTMENT POLE SHOW~s~~n~~n~Saw your Fappages listing — heard you have a real stripper pole in your Crosstown apartment. Bringing a stack of singles to throw while you work the pole, plus $250 cash for the show (and $250 extra if you're down for VIP after).",
@@ -709,6 +883,7 @@ pub const FAPPAGES_LUCIA_CLIENT_ADS: [FappagesAd; AD_COUNT] = [
         pickup_pos: LUCIA_APARTMENT_POS,
         pickup_area_name: "your apartment",
         nude_profile: FemaleNudeProfile::lucia_default(),
+        look_idx: None,
         headline_cstr: c"DEVON (29) — PRIVATE COUCH LAP DANCE (+$300 + UPSELL)",
         subtitle_cstr: c"Request: Lap Dance  |  Pays +$300 (+$250 VIP Upsell)  |  Verified",
         body_cstr: c"~g~[ACCEPT CLIENT — EARN +$300] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Reply on WhatUp!~s~~n~~n~~b~INCOMING REQUEST >> PRIVATE APARTMENT LAP DANCE~s~~n~~n~Just got off a long shift in Vice City and don't feel like dealing with crowded clubs. Looking for a private 1-on-1 couch lap dance at your place — $300 cash in hand, and I'll drop another $250 if you want to upgrade to a full VIP session.",
@@ -730,6 +905,7 @@ pub const FAPPAGES_LUCIA_CLIENT_ADS: [FappagesAd; AD_COUNT] = [
         pickup_pos: LUCIA_APARTMENT_POS,
         pickup_area_name: "your apartment",
         nude_profile: FemaleNudeProfile::lucia_default(),
+        look_idx: None,
         headline_cstr: c"ANDRE (28) — HIGH-ROLLER FULL VIP INCALL (+$450 CASH)",
         subtitle_cstr: c"Request: Full VIP  |  Pays +$450 Cash  |  Discreet & Generous",
         body_cstr: c"~g~[ACCEPT CLIENT — EARN +$450] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Reply on WhatUp!~s~~n~~n~~b~INCOMING REQUEST >> FULL VIP APARTMENT INCALL~s~~n~~n~In town from Vice Beach looking for a discreet full-service VIP visit at your apartment. Clean, respectful, and paying $450 cash straight up (plus extra tips if you want to warm up on the pole first).",
@@ -751,6 +927,7 @@ pub const FAPPAGES_LUCIA_CLIENT_ADS: [FappagesAd; AD_COUNT] = [
         pickup_pos: LUCIA_APARTMENT_POS,
         pickup_area_name: "your apartment",
         nude_profile: FemaleNudeProfile::lucia_default(),
+        look_idx: None,
         headline_cstr: c"LUKE (33) — STRIP SHOW & MAKE IT RAIN (+$275 + TIPS)",
         subtitle_cstr: c"Request: Pole Dance  |  Pays +$275 + 3D Cash Tips  |  Verified",
         body_cstr: c"~g~[ACCEPT CLIENT — EARN +$275 + TIPS] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Reply on WhatUp!~s~~n~~n~~b~INCOMING REQUEST >> PRIVATE APARTMENT POLE SHOW~s~~n~~n~Saw your Fappages profile and had to hit you up. Want a private strip & pole show right in your living room — I'm bringing cash to throw while you strip down, plus $275 for the booking.",
@@ -772,6 +949,7 @@ pub const FAPPAGES_LUCIA_CLIENT_ADS: [FappagesAd; AD_COUNT] = [
         pickup_pos: LUCIA_APARTMENT_POS,
         pickup_area_name: "your apartment",
         nude_profile: FemaleNudeProfile::lucia_default(),
+        look_idx: None,
         headline_cstr: c"GIORGIO (36) — LUXURY VIP BOOKING (+$425 CASH)",
         subtitle_cstr: c"Request: Full VIP  |  Pays +$425 Cash  |  Repeat Spender",
         body_cstr: c"~g~[ACCEPT CLIENT — EARN +$425] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Reply on WhatUp!~s~~n~~n~~b~INCOMING REQUEST >> FULL VIP APARTMENT INCALL~s~~n~~n~Vice Beach importer looking for a full private hour at your place — bedroom, couch, or kitchen counter, your call. $425 crisp bills waiting for you.",
@@ -793,6 +971,7 @@ pub const FAPPAGES_LUCIA_CLIENT_ADS: [FappagesAd; AD_COUNT] = [
         pickup_pos: LUCIA_APARTMENT_POS,
         pickup_area_name: "your apartment",
         nude_profile: FemaleNudeProfile::lucia_default(),
+        look_idx: None,
         headline_cstr: c"OMAR (34) — YACHT OWNER LAP DANCE (+$325 + VIP UPSELL)",
         subtitle_cstr: c"Request: Lap Dance  |  Pays +$325 (+$250 VIP Upsell)  |  Verified",
         body_cstr: c"~g~[ACCEPT CLIENT — EARN +$325] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Reply on WhatUp!~s~~n~~n~~b~INCOMING REQUEST >> PRIVATE APARTMENT LAP DANCE~s~~n~~n~Just docked at Bayside Marina and saw your ad. Want a private VIP lap dance on your apartment couch — $325 cash upfront, and I'm more than happy to pay an extra $250 if things go further.",
@@ -814,6 +993,7 @@ pub const FAPPAGES_LUCIA_CLIENT_ADS: [FappagesAd; AD_COUNT] = [
         pickup_pos: LUCIA_APARTMENT_POS,
         pickup_area_name: "your apartment",
         nude_profile: FemaleNudeProfile::lucia_default(),
+        look_idx: None,
         headline_cstr: c"TIPDOLLAZ (30) — BIG TIPPER POLE SHOW (+$300 + HEAVY TIPS)",
         subtitle_cstr: c"Request: Pole Dance  |  Pays +$300 + Heavy 3D Tips  |  VIP DJ",
         body_cstr: c"~g~[ACCEPT CLIENT — EARN +$300 + TIPS] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Reply on WhatUp!~s~~n~~n~~b~INCOMING REQUEST >> PRIVATE APARTMENT POLE SHOW~s~~n~~n~They don't call me TipDollaz for nothing. Saw you dancing at Jack of Hearts and found your Fappages ad — let me come watch you work your apartment pole and make it rain all over your floor. $300 + nonstop cash tips.",
@@ -835,6 +1015,7 @@ pub const FAPPAGES_LUCIA_CLIENT_ADS: [FappagesAd; AD_COUNT] = [
         pickup_pos: LUCIA_APARTMENT_POS,
         pickup_area_name: "your apartment",
         nude_profile: FemaleNudeProfile::lucia_default(),
+        look_idx: None,
         headline_cstr: c"RAFA (27) — LATE NIGHT FULL VIP INCALL (+$400 CASH)",
         subtitle_cstr: c"Request: Full VIP  |  Pays +$400 Cash  |  Ready Now",
         body_cstr: c"~g~[ACCEPT CLIENT — EARN +$400] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Reply on WhatUp!~s~~n~~n~~b~INCOMING REQUEST >> FULL VIP APARTMENT INCALL~s~~n~~n~Saw your listing on Fappages and I'm right in the neighborhood. Ready to come over for a full VIP bedroom or couch session — $400 cash ready right now.",
@@ -856,6 +1037,7 @@ pub const FAPPAGES_LUCIA_CLIENT_ADS: [FappagesAd; AD_COUNT] = [
         pickup_pos: LUCIA_APARTMENT_POS,
         pickup_area_name: "your apartment",
         nude_profile: FemaleNudeProfile::lucia_default(),
+        look_idx: None,
         headline_cstr: c"NICO (26) — PRIVATE APARTMENT LAP DANCE (+$275 + UPSELL)",
         subtitle_cstr: c"Request: Lap Dance  |  Pays +$275 (+$250 VIP Upsell)  |  Verified",
         body_cstr: c"~g~[ACCEPT CLIENT — EARN +$275] Press ~INPUT_CELLPHONE_SELECT~ (A / Enter) to Reply on WhatUp!~s~~n~~n~~b~INCOMING REQUEST >> PRIVATE APARTMENT LAP DANCE~s~~n~~n~First time booking through Fappages — looking for a chill private lap dance on your couch ($275 cash), and definitely open to upgrading to a full VIP session (+$250) once we get warmed up.",
@@ -866,7 +1048,7 @@ pub const FAPPAGES_LUCIA_CLIENT_ADS: [FappagesAd; AD_COUNT] = [
     },
 ];
 
-const FAPPAGES_LUCIA_CLIENT_PROFILES: [MaleNudeProfile; AD_COUNT] = [
+const FAPPAGES_LUCIA_CLIENT_PROFILE_LIST: [MaleNudeProfile; CLIENT_AD_COUNT] = [
     MaleNudeProfile::tan_latino(),  // [0] Hero card (unused)
     MaleNudeProfile::tan_latino(),  // [1] Mateo
     MaleNudeProfile::deep_brown(),  // [2] Devon
@@ -879,7 +1061,7 @@ const FAPPAGES_LUCIA_CLIENT_PROFILES: [MaleNudeProfile; AD_COUNT] = [
     MaleNudeProfile::caucasian(),   // [9] Nico
 ];
 
-const FAPPAGES_LUCIA_CLIENT_KINDS: [ClientRequestKind; AD_COUNT] = [
+const FAPPAGES_LUCIA_CLIENT_KIND_LIST: [ClientRequestKind; CLIENT_AD_COUNT] = [
     ClientRequestKind::PoleShow, // [0] Hero card (unused)
     ClientRequestKind::PoleShow, // [1] Mateo
     ClientRequestKind::LapDance, // [2] Devon
@@ -892,7 +1074,7 @@ const FAPPAGES_LUCIA_CLIENT_KINDS: [ClientRequestKind; AD_COUNT] = [
     ClientRequestKind::LapDance, // [9] Nico
 ];
 
-const FAPPAGES_LUCIA_CLIENT_VIP_RATES: [u32; AD_COUNT] = [
+const FAPPAGES_LUCIA_CLIENT_VIP_RATE_LIST: [u32; CLIENT_AD_COUNT] = [
     0,   // [0] Hero card
     400, // [1] Mateo
     475, // [2] Devon
@@ -992,6 +1174,14 @@ pub fn lucia_client_ad_to_companion_spec(idx: usize, vip: bool) -> CompanionSpec
     spec
 }
 
+/// Lucia's ten distinct male listings, independent of the current player's phone mode.
+pub(crate) fn invited_man(idx: usize) -> CompanionSpec {
+    let i = idx % MALE_AD_COUNT;
+    let mut spec = FAPPAGES_MALE_ADS[i].to_companion_spec(i);
+    spec.male_nude_profile = Some(FAPPAGES_MALE_NUDE_PROFILES[i]);
+    spec
+}
+
 pub fn active_ad_to_companion_spec(idx: usize) -> CompanionSpec {
     let i = idx.min(AD_COUNT - 1);
     let lucia = is_lucia_mode();
@@ -1053,18 +1243,45 @@ const HASH_STRUCT_AD_ITEM: u32 = 0x03C4_F75D; // CS_JOAAT("FappagesAdItem")
 
 pub const HASH_FIELD_HOME_TILE: u32 = 0xE677_E183; // CS_JOAAT("_homeTile")
 const HASH_FIELD_NEWS: u32 = 0x0B1F_5B0A; // CS_JOAAT("_news")
-const HASH_FIELD_ADS: [u32; AD_COUNT] = [
-    0xD8BF_F336, // CS_JOAAT("_ad0")
-    0xE455_8A61, // CS_JOAAT("_ad1")
-    0xF3EB_298C, // CS_JOAAT("_ad2")
-    0x05C2_CD3B, // CS_JOAAT("_ad3")
-    0xA77E_8FA8, // CS_JOAAT("_ad4")
-    0x959F_EBEB, // CS_JOAAT("_ad5")
-    0x77CE_B049, // CS_JOAAT("_ad6")
-    0x6E45_9D37, // CS_JOAAT("_ad7")
-    0x5C9A_F9E2, // CS_JOAAT("_ad8")
-    0x4282_C5B2, // CS_JOAAT("_ad9")
-];
+/// Case-sensitive Jenkins one-at-a-time hash (the game's `CS_JOAAT`).
+const fn joaat_cs_bytes(s: &[u8]) -> u32 {
+    let mut h = 0u32;
+    let mut i = 0;
+    while i < s.len() {
+        h = h.wrapping_add(s[i] as u32);
+        h = h.wrapping_add(h << 10);
+        h ^= h >> 6;
+        i += 1;
+    }
+    h = h.wrapping_add(h << 3);
+    h ^= h >> 11;
+    h.wrapping_add(h << 15)
+}
+
+/// `CS_JOAAT("_ad<N>")` for every ad (`_ad0` = `0xD8BF_F336` ... `_ad9` = `0x4282_C5B2`, checked in the tests).
+const fn ad_field_hashes() -> [u32; AD_COUNT] {
+    let mut out = [0u32; AD_COUNT];
+    let mut i = 0;
+    while i < AD_COUNT {
+        let mut name = [0u8; 5];
+        name[0] = b'_';
+        name[1] = b'a';
+        name[2] = b'd';
+        out[i] = if i < 10 {
+            name[3] = b'0' + i as u8;
+            let (head, _) = name.split_at(4);
+            joaat_cs_bytes(head)
+        } else {
+            name[3] = b'0' + (i / 10) as u8;
+            name[4] = b'0' + (i % 10) as u8;
+            joaat_cs_bytes(&name)
+        };
+        i += 1;
+    }
+    out
+}
+const HASH_FIELD_ADS: [u32; AD_COUNT] = ad_field_hashes();
+const _: () = assert!(AD_COUNT <= 64, "label ranges below hold 64 ads; `_adNN` names two digits");
 
 // `TypeConverter` prefab keys on `app_news_main` (`atHashString` CI-JOAAT)
 const HASH_TPL_BREAKING_NEWS_CI: u32 = 0x5CD4_C78B; // CI_JOAAT("BreakingNews")
@@ -1074,7 +1291,7 @@ const HASH_TPL_STANDARD_CI: u32 = 0xBCF0_3FC1; // CI_JOAAT("Standard")
 // home screen tile; `hook_ui_datamodel_push_prop` (`0x14100AE30`) natively drives `TXT_AppName` ->
 // `"Fappages"` and `GRD_AppName.Visible` -> `true` whenever this tile is focused (KB+M & Controller).
 pub const FAPPAGES_APP_ID: u32 = 0x8E8B_4A97; // CI_JOAAT("DATING")
-pub const FAPPAGES_AD_ID_BASE: u32 = 0x4641_5000; // "FAP\0" + idx (0..9)
+pub const FAPPAGES_AD_ID_BASE: u32 = 0x4641_5000; // "FAP\0" + idx (0..AD_COUNT)
 
 // Cellphone `UIScriptEvent` & transition hashes
 const EV_TYPE_ITEM_FOCUSED: u32 = 0x9847_50E7;
@@ -1098,13 +1315,15 @@ const TRANS_EXIT_APP: u32 = 0xF3D4_D121; // exit_app
 const STOCK_LABEL_BREAKING_NEWS: u32 = 0xFFAF_9F30; // CI_JOAAT("BREAKING_NEWS")
 const STOCK_LABEL_CAF_GOBACK: u32 = 0xE82B_A0B6; // CI_JOAAT("CAF_GOBACK")
 
-// Disjoint custom label hash range (`0xBEBE_5300..53FF`)
+// Disjoint custom label hash ranges: `0xBEBE_5300..5301` and, since 2.1.0, the per-ad ranges in
+// `0xBEBE_5800..58FF` (64 labels each; nothing else of the DLL uses `0xBEBE_58xx`);
+// `phone.rs` uses `0xBEBE_5360..5367`.
 const TXT_FAPPAGES_APP_NAME: u32 = 0xBEBE_5300;
 const TXT_FAPPAGES_BACK: u32 = 0xBEBE_5301;
-const TXT_AD_NAME_BASE: u32 = 0xBEBE_5310;
-const TXT_AD_HEADLINE_BASE: u32 = 0xBEBE_5320;
-const TXT_AD_SUBTITLE_BASE: u32 = 0xBEBE_5330;
-const TXT_AD_BODY_BASE: u32 = 0xBEBE_5340;
+const TXT_AD_NAME_BASE: u32 = 0xBEBE_5800;
+const TXT_AD_HEADLINE_BASE: u32 = 0xBEBE_5840;
+const TXT_AD_SUBTITLE_BASE: u32 = 0xBEBE_5880;
+const TXT_AD_BODY_BASE: u32 = 0xBEBE_58C0;
 
 const PAR_TYPE_BOOL: u8 = 0x00;
 const PAR_TYPE_INT32: u8 = 0x05;
@@ -1566,52 +1785,33 @@ impl NewsAppBlob {
 struct FappagesRootBlob {
     blob_flags: u8,
     member_count: u16,
-    rel_offsets: [u16; 12],
+    rel_offsets: [u16; ROOT_MEMBERS],
     m_home_tile: ParMemberStructData,
     m_news: ParMemberStructData,
-    m_ad0: ParMemberStructData,
-    m_ad1: ParMemberStructData,
-    m_ad2: ParMemberStructData,
-    m_ad3: ParMemberStructData,
-    m_ad4: ParMemberStructData,
-    m_ad5: ParMemberStructData,
-    m_ad6: ParMemberStructData,
-    m_ad7: ParMemberStructData,
-    m_ad8: ParMemberStructData,
-    m_ad9: ParMemberStructData,
+    /// One embedded member per ad, laid out back to back exactly like separate `m_ad<N>` fields.
+    m_ads: [ParMemberStructData; AD_COUNT],
 }
 
 impl FappagesRootBlob {
     const fn new() -> Self {
+        let mut rel_offsets = [0u16; ROOT_MEMBERS];
+        rel_offsets[0] = core::mem::offset_of!(Self, m_home_tile) as u16;
+        rel_offsets[1] = core::mem::offset_of!(Self, m_news) as u16;
+        let mut m_ads = [ParMemberStructData::new_embedded(0); AD_COUNT];
+        let mut i = 0;
+        while i < AD_COUNT {
+            rel_offsets[2 + i] =
+                (core::mem::offset_of!(Self, m_ads) + i * core::mem::size_of::<ParMemberStructData>()) as u16;
+            m_ads[i] = ParMemberStructData::new_embedded(HASH_FIELD_ADS[i]);
+            i += 1;
+        }
         Self {
             blob_flags: 0,
-            member_count: 12,
-            rel_offsets: [
-                core::mem::offset_of!(Self, m_home_tile) as u16,
-                core::mem::offset_of!(Self, m_news) as u16,
-                core::mem::offset_of!(Self, m_ad0) as u16,
-                core::mem::offset_of!(Self, m_ad1) as u16,
-                core::mem::offset_of!(Self, m_ad2) as u16,
-                core::mem::offset_of!(Self, m_ad3) as u16,
-                core::mem::offset_of!(Self, m_ad4) as u16,
-                core::mem::offset_of!(Self, m_ad5) as u16,
-                core::mem::offset_of!(Self, m_ad6) as u16,
-                core::mem::offset_of!(Self, m_ad7) as u16,
-                core::mem::offset_of!(Self, m_ad8) as u16,
-                core::mem::offset_of!(Self, m_ad9) as u16,
-            ],
+            member_count: ROOT_MEMBERS as u16,
+            rel_offsets,
             m_home_tile: ParMemberStructData::new_embedded(HASH_FIELD_HOME_TILE),
             m_news: ParMemberStructData::new_embedded(HASH_FIELD_NEWS),
-            m_ad0: ParMemberStructData::new_embedded(HASH_FIELD_ADS[0]),
-            m_ad1: ParMemberStructData::new_embedded(HASH_FIELD_ADS[1]),
-            m_ad2: ParMemberStructData::new_embedded(HASH_FIELD_ADS[2]),
-            m_ad3: ParMemberStructData::new_embedded(HASH_FIELD_ADS[3]),
-            m_ad4: ParMemberStructData::new_embedded(HASH_FIELD_ADS[4]),
-            m_ad5: ParMemberStructData::new_embedded(HASH_FIELD_ADS[5]),
-            m_ad6: ParMemberStructData::new_embedded(HASH_FIELD_ADS[6]),
-            m_ad7: ParMemberStructData::new_embedded(HASH_FIELD_ADS[7]),
-            m_ad8: ParMemberStructData::new_embedded(HASH_FIELD_ADS[8]),
-            m_ad9: ParMemberStructData::new_embedded(HASH_FIELD_ADS[9]),
+            m_ads,
         }
     }
 }
@@ -1764,26 +1964,25 @@ static NEWS_APP_STATIC: SyncCell<ParStructureStaticData<12>> = SyncCell::new(Par
     ],
 });
 
-static ROOT_STATIC: SyncCell<ParStructureStaticData<12>> = SyncCell::new(ParStructureStaticData {
+const fn root_member_offsets() -> [u32; ROOT_MEMBERS] {
+    let mut out = [0u32; ROOT_MEMBERS];
+    out[0] = core::mem::offset_of!(FappagesRootData, home_tile) as u32;
+    out[1] = core::mem::offset_of!(FappagesRootData, news) as u32;
+    let mut i = 0;
+    while i < AD_COUNT {
+        out[2 + i] = (core::mem::offset_of!(FappagesRootData, ads) + i * core::mem::size_of::<AdItemData>()) as u32;
+        i += 1;
+    }
+    out
+}
+
+static ROOT_STATIC: SyncCell<ParStructureStaticData<ROOT_MEMBERS>> = SyncCell::new(ParStructureStaticData {
     par_struct: 0,
     blob_ptr: 0,
     struct_name_hash: HASH_ROOT_FAPPAGES,
     struct_size: core::mem::size_of::<FappagesRootData>() as u32,
     flags: 0x0180,
-    member_offsets: [
-        core::mem::offset_of!(FappagesRootData, home_tile) as u32,
-        core::mem::offset_of!(FappagesRootData, news) as u32,
-        (core::mem::offset_of!(FappagesRootData, ads) + 0 * core::mem::size_of::<AdItemData>()) as u32,
-        (core::mem::offset_of!(FappagesRootData, ads) + 1 * core::mem::size_of::<AdItemData>()) as u32,
-        (core::mem::offset_of!(FappagesRootData, ads) + 2 * core::mem::size_of::<AdItemData>()) as u32,
-        (core::mem::offset_of!(FappagesRootData, ads) + 3 * core::mem::size_of::<AdItemData>()) as u32,
-        (core::mem::offset_of!(FappagesRootData, ads) + 4 * core::mem::size_of::<AdItemData>()) as u32,
-        (core::mem::offset_of!(FappagesRootData, ads) + 5 * core::mem::size_of::<AdItemData>()) as u32,
-        (core::mem::offset_of!(FappagesRootData, ads) + 6 * core::mem::size_of::<AdItemData>()) as u32,
-        (core::mem::offset_of!(FappagesRootData, ads) + 7 * core::mem::size_of::<AdItemData>()) as u32,
-        (core::mem::offset_of!(FappagesRootData, ads) + 8 * core::mem::size_of::<AdItemData>()) as u32,
-        (core::mem::offset_of!(FappagesRootData, ads) + 9 * core::mem::size_of::<AdItemData>()) as u32,
-    ],
+    member_offsets: root_member_offsets(),
 });
 
 static OWN_ROOT_SP: SyncCell<SharedPtr16> = SyncCell::new(SharedPtr16 { ptr: 0, ctrl: 0 });
@@ -1881,7 +2080,12 @@ pub fn active_ad_book_prompt_label() -> Option<String> {
         return Some(format!("Accept {} (+${})", ad.display_name, rate));
     }
     let ad = &active_ads()[idx];
-    Some(format!("Text {} to Book (${})", ad.display_name, ad.rate_usd))
+    Some(book_prompt_label(ad.display_name, ad.rate_usd))
+}
+
+/// Pure: the text of the booking prompt on an ad.
+pub fn book_prompt_label(name: &str, rate_usd: u32) -> String {
+    if rate_usd == 0 { format!("Text {name} (free)") } else { format!("Text {name} to Book (${rate_usd})") }
 }
 
 fn sync_roster_for_protagonist(is_lucia: bool) {
@@ -2282,16 +2486,9 @@ pub fn ensure_registered_ui_thread() -> bool {
         let rb = ROOT_BLOB.get();
         core::ptr::write_unaligned(core::ptr::addr_of_mut!((*rb).m_home_tile.structure_ptr), tile_ps as u64);
         core::ptr::write_unaligned(core::ptr::addr_of_mut!((*rb).m_news.structure_ptr), news_ps as u64);
-        core::ptr::write_unaligned(core::ptr::addr_of_mut!((*rb).m_ad0.structure_ptr), ad_ps as u64);
-        core::ptr::write_unaligned(core::ptr::addr_of_mut!((*rb).m_ad1.structure_ptr), ad_ps as u64);
-        core::ptr::write_unaligned(core::ptr::addr_of_mut!((*rb).m_ad2.structure_ptr), ad_ps as u64);
-        core::ptr::write_unaligned(core::ptr::addr_of_mut!((*rb).m_ad3.structure_ptr), ad_ps as u64);
-        core::ptr::write_unaligned(core::ptr::addr_of_mut!((*rb).m_ad4.structure_ptr), ad_ps as u64);
-        core::ptr::write_unaligned(core::ptr::addr_of_mut!((*rb).m_ad5.structure_ptr), ad_ps as u64);
-        core::ptr::write_unaligned(core::ptr::addr_of_mut!((*rb).m_ad6.structure_ptr), ad_ps as u64);
-        core::ptr::write_unaligned(core::ptr::addr_of_mut!((*rb).m_ad7.structure_ptr), ad_ps as u64);
-        core::ptr::write_unaligned(core::ptr::addr_of_mut!((*rb).m_ad8.structure_ptr), ad_ps as u64);
-        core::ptr::write_unaligned(core::ptr::addr_of_mut!((*rb).m_ad9.structure_ptr), ad_ps as u64);
+        for i in 0..AD_COUNT {
+            core::ptr::write_unaligned(core::ptr::addr_of_mut!((*rb).m_ads[i].structure_ptr), ad_ps as u64);
+        }
 
         let Some(root_ps) = register_par_structure(b, ROOT_STATIC.get(), rb as *mut u8, rw_attr_ptr) else {
             REGISTERING.store(false, Ordering::Release);
@@ -2856,6 +3053,213 @@ mod tests {
         for i in 0..AD_COUNT {
             assert_eq!(HASH_FIELD_ADS[i], joaat_cs(&format!("_ad{i}")));
         }
+        // The first ten are the values that were verified in game as literals.
+        assert_eq!(
+            HASH_FIELD_ADS[..10],
+            [0xD8BF_F336, 0xE455_8A61, 0xF3EB_298C, 0x05C2_CD3B, 0xA77E_8FA8, 0x959F_EBEB, 0x77CE_B049, 0x6E45_9D37, 0x5C9A_F9E2, 0x4282_C5B2]
+        );
+    }
+
+    #[test]
+    fn root_blob_layout_matches_one_member_per_ad() {
+        let member = core::mem::size_of::<ParMemberStructData>();
+        assert_eq!(core::mem::size_of::<FappagesRootBlob>(), 3 + 2 * ROOT_MEMBERS + member * ROOT_MEMBERS);
+        let blob = FappagesRootBlob::new();
+        let offs = blob.rel_offsets;
+        let first = 3 + 2 * ROOT_MEMBERS;
+        for (i, off) in offs.iter().enumerate() {
+            assert_eq!(*off as usize, first + i * member, "member {i}");
+        }
+        assert_eq!({ blob.member_count } as usize, AD_COUNT + 2);
+        let ads = blob.m_ads;
+        for (i, m) in ads.iter().enumerate() {
+            assert_eq!({ m.name_hash }, HASH_FIELD_ADS[i]);
+        }
+        let data = root_member_offsets();
+        for i in 0..AD_COUNT {
+            assert_eq!(data[2 + i] as usize, core::mem::offset_of!(FappagesRootData, ads) + i * core::mem::size_of::<AdItemData>());
+        }
+        // Per-ad label ranges hold every ad and stay clear of each other and of phone.rs (0xBEBE_5360..5364).
+        let n = AD_COUNT as u32;
+        assert!(TXT_AD_NAME_BASE + n <= TXT_AD_HEADLINE_BASE && TXT_AD_HEADLINE_BASE + n <= TXT_AD_SUBTITLE_BASE);
+        assert!(TXT_AD_SUBTITLE_BASE + n <= TXT_AD_BODY_BASE && TXT_AD_BODY_BASE + n <= 0xBEBE_5900);
+        // The ad ranges lie in 0xBEBE_5800..58FF: above every other label of the DLL (phone's
+        // 5360..5367, Pester's 5400..549F, the story men's 5500..551F) and below custom radio's 5D0F.
+        assert!(TXT_AD_NAME_BASE >= 0xBEBE_5800 && TXT_AD_BODY_BASE + n <= 0xBEBE_5900);
+        assert!(TXT_AD_NAME_BASE > 0xBEBE_5520 && TXT_AD_BODY_BASE + n < 0xBEBE_5D0F);
+    }
+
+    #[test]
+    fn lucia_is_the_last_ad_and_free() {
+        let ad = &FAPPAGES_ADS[LUCIA_AD_IDX];
+        assert_eq!((ad.display_name, ad.rate_usd), ("Lucia", 0));
+        assert_eq!(ad.display_name_cstr.to_str().unwrap(), "Lucia");
+        assert_eq!(ad.model_key, crate::rva::LUCIA_MODEL_KEY);
+        // Her own default look and her own skin pieces; her contact picture from the phone.
+        assert_eq!((ad.outfit_id, ad.look_idx), (None, Some(0)));
+        assert_eq!(ad.nude_profile, FemaleNudeProfile::lucia_default());
+        assert_eq!(ad.portrait_tex_id, 0x36EE_9397_EF89_C669);
+        assert_eq!(ad.badge_tex_id, ad.portrait_tex_id);
+        // Nobody else is free, and nothing in her texts names a price.
+        assert_eq!(FAPPAGES_ADS.iter().filter(|a| a.rate_usd == 0).count(), 1);
+        for text in [ad.headline_cstr, ad.subtitle_cstr, ad.body_cstr, ad.chat_resp_cstr] {
+            assert!(!text.to_str().unwrap().contains('$'), "a price in {text:?}");
+        }
+        assert!(ad.subtitle_cstr.to_str().unwrap().contains("FREE") && ad.chat_resp_cstr.to_str().unwrap().contains("free"));
+        assert_eq!(book_prompt_label("Lucia", 0), "Text Lucia (free)");
+        assert_eq!(book_prompt_label("Vicki", 200), "Text Vicki to Book ($200)");
+        // Booked like the others: a spec with her model, free, picked up at a real spot.
+        let spec = ad.to_companion_spec(LUCIA_AD_IDX);
+        assert_eq!((spec.rate_usd, spec.look_idx, spec.outfit_id), (0, Some(0), None));
+        assert_eq!(spec.pickup_pos, crate::pester::SPOT_OCEAN_BEACH_POS);
+        assert!(AD_COUNT <= 64);
+    }
+
+    #[test]
+    fn the_pester_women_are_ads_too() {
+        let ads = &FAPPAGES_ADS[PESTER_AD_START..LUCIA_AD_IDX];
+        assert_eq!(ads.len(), PESTER_AD_COUNT);
+        for (i, ad) in ads.iter().enumerate() {
+            let p = &crate::pester::PESTER_PROFILES[PESTER_AD_PROFILES[i]];
+            // Exactly the woman of the Pester app: model, outfit, picture, skin, meeting place; her
+            // name is the one the player gave her on Fappages (Pester keeps hers).
+            assert_eq!(ad.display_name_cstr.to_str().unwrap(), ad.display_name);
+            assert_eq!(ad.club_name, "Pester");
+            assert_eq!((ad.model_key, ad.outfit_id, ad.look_idx), (p.model_key, p.outfit_id, None));
+            assert_eq!((ad.portrait_tex_id, ad.nude_profile, ad.pickup_pos), (p.portrait_tex_id, p.nude_profile, p.pickup_pos));
+            assert_eq!(ad.chat_reply_club_cstr, p.chat_reply_spot_cstr);
+            // Booked for money, her name and price in her texts, the booking label right.
+            assert_eq!(ad.rate_usd, 200);
+            let name = ad.display_name;
+            for text in [ad.headline_cstr, ad.body_cstr, ad.chat_opening_cstr, ad.chat_resp_cstr] {
+                assert!(text.to_str().unwrap().contains(name), "{name}: {text:?}");
+            }
+            for text in [ad.subtitle_cstr, ad.body_cstr, ad.chat_resp_cstr] {
+                assert!(text.to_str().unwrap().contains("$200"), "{name}: {text:?}");
+            }
+            assert_eq!(book_prompt_label(name, ad.rate_usd), format!("Text {name} to Book ($200)"));
+            let spec = ad.to_companion_spec(PESTER_AD_START + i);
+            assert_eq!((spec.model_key, spec.outfit_id, spec.rate_usd), (p.model_key, p.outfit_id, 200));
+            assert_eq!(spec.prompt_name_hash, TXT_AD_NAME_BASE + (PESTER_AD_START + i) as u32);
+        }
+        // Every name once in the whole list.
+        let mut names = std::collections::HashSet::new();
+        assert!(FAPPAGES_ADS.iter().all(|ad| names.insert(ad.display_name)));
+        // Kat of the Pester app, under her Fappages name; Lucia last.
+        assert_eq!(crate::pester::PESTER_PROFILES[4].display_name, "Kat");
+        assert_eq!(FAPPAGES_ADS[PESTER_AD_START].display_name, "Kat Pregnant");
+        assert_eq!(FAPPAGES_ADS[LUCIA_AD_IDX].display_name, "Lucia");
+    }
+
+    #[test]
+    fn the_roster_is_the_players_list_under_the_players_names() {
+        // VISF+ 2.6.2: exactly these women, in this order, Lucia last; the player's names, spelling fixed in 2.6.3.
+        let names: Vec<&str> = FAPPAGES_ADS.iter().map(|ad| ad.display_name).collect();
+        assert_eq!(
+            names,
+            [
+                "Vicki",
+                "Vicki's Mother",
+                "Tattooed Blonde Bitch in Blue",
+                "Hot Cherry",
+                "Virgin Brown",
+                "Ghetto Bitch",
+                "Asian E Girl",
+                "Tattooed Redhead",
+                "Bluehead Octopus",
+                "Red Latex Hood Queen",
+                "Silver Latex Hood Queen",
+                "Lexi Campbell",
+                "Nicole Redhead",
+                "Black Tattooed Goth",
+                "Viper",
+                "Kat Pregnant",
+                "Lucia",
+            ]
+        );
+        // Each name keeps the look of the ad the player meant (model, outfit or pool look).
+        let look = |i: usize| (FAPPAGES_ADS[i].model_key, FAPPAGES_ADS[i].outfit_id, FAPPAGES_ADS[i].look_idx);
+        let (joh, delights, nine) = (0x4280_DAAF_AEE2_7BD2u64, 0x56B0_67BC_55B5_3E42u64, 0xE40E_6405_A4E8_DE3Cu64);
+        assert_eq!(look(0), (0x6307_3D1E_E4A0_783A, Some(0x369F_D089), None), "Vicki");
+        assert_eq!(look(1), (delights, None, Some(84)), "Stripgirl #16");
+        assert_eq!(look(2), (delights, None, Some(5)), "Stripgirl #5");
+        assert_eq!(look(3), (delights, None, Some(30)), "Stripgirl #13");
+        assert_eq!(look(4), (nine, None, Some(2)), "Stripgirl #9");
+        assert_eq!(look(5), (joh, None, Some(47)), "Stripgirl #2");
+        assert_eq!(look(6), (joh, Some(0xF1A6_EE80), None), "Malena");
+        assert_eq!(look(7), (delights, None, Some(22)), "Stripgirl #12");
+        assert_eq!(look(8), (joh, None, Some(101)), "Stripgirl #3");
+        assert_eq!(look(9), (delights, None, Some(38)), "Stripgirl #6");
+        assert_eq!(look(10), (delights, None, Some(52)), "Stripgirl #14");
+        assert_eq!(look(11), (0xEF81_C48F_4BD4_0ADD, Some(0x7D45_8995), None), "Lexi Campbell");
+        assert_eq!(look(12), (delights, Some(0x893F_BE0E), None), "Nicole");
+        assert_eq!(look(13), (delights, None, Some(77)), "Stripgirl #15");
+        assert_eq!(look(14), (VIPER_MODEL_KEY, None, Some(0)), "Viper (cs_viper, her own look)");
+        assert_eq!(VIPER_AD_IDX, 14);
+        let kat = &crate::pester::PESTER_PROFILES[4];
+        assert_eq!(look(15), (kat.model_key, kat.outfit_id, None), "Kat");
+        assert_eq!(look(16), (crate::rva::LUCIA_MODEL_KEY, None, Some(0)), "Lucia");
+        // Every ad's texts name her by her new name; no old name is left in any text.
+        for (i, ad) in FAPPAGES_ADS.iter().enumerate() {
+            let texts = [ad.headline_cstr, ad.subtitle_cstr, ad.body_cstr, ad.chat_opening_cstr, ad.chat_resp_cstr];
+            let all: String = texts.iter().map(|t| t.to_str().unwrap()).collect::<Vec<_>>().join(" ");
+            for old in ["Stripgirl", "STRIPGIRL", "Malena", "MALENA", "Pricilla", "Vanessa", "Jada", "Serena", "Imani", "Aanya"] {
+                assert!(!all.contains(old), "ad {i} ({}) still says {old}", ad.display_name);
+            }
+            assert!(ad.chat_resp_cstr.to_str().unwrap().contains(ad.display_name), "{}", ad.display_name);
+        }
+    }
+
+    #[test]
+    fn the_women_taken_out_are_in_no_list() {
+        // Not on the Fappages roster (which is also what the girl change and the extra girls pick from)...
+        for ad in FAPPAGES_ADS.iter() {
+            assert!(!is_removed_woman(ad.display_name, ad.model_key, ad.outfit_id), "{} is back in Fappages", ad.display_name);
+        }
+        // ...and not in Pester.
+        for p in crate::pester::PESTER_PROFILES.iter() {
+            assert!(!is_removed_woman(p.display_name, p.model_key, p.outfit_id), "{} is back in Pester", p.display_name);
+        }
+        // The two cutscene models are used by nobody at all.
+        for model in [0x79E5_A547_7516_F1E9u64, 0x8382_622E_1338_4057] {
+            assert!(FAPPAGES_ADS.iter().all(|ad| ad.model_key != model));
+        }
+        assert!(is_removed_woman("zaria", 0, None) && is_removed_woman("x", 0x5813_0CFE_9073_CD8A, Some(0x79B9_6817)));
+        assert!(!is_removed_woman("Vicki", 0x5813_0CFE_9073_CD8A, Some(1)) && !is_removed_woman("Imani", 1, None));
+        // What is left (VISF+ 2.6.2): 14 dancers, Viper (3.0.7), Kat of Pester, Lucia; Pester has
+        // upstream's 50 women less the five taken out (VISF+ 2.7.0).
+        assert_eq!((DANCER_COUNT, PESTER_AD_COUNT, AD_COUNT, crate::pester::PROFILE_COUNT), (14, 1, 17, 45));
+    }
+
+    #[test]
+    fn stripgirl_ads_use_pool_looks_with_automatic_skin_tone() {
+        // The dancers: four named ones with an outfit of their own, ten pool looks (the old Stripgirls).
+        let dancers = &FAPPAGES_ADS[..DANCER_COUNT];
+        let named: Vec<&FappagesAd> = dancers.iter().filter(|ad| ad.look_idx.is_none()).collect();
+        let girls: Vec<(usize, &FappagesAd)> = dancers.iter().enumerate().filter(|(_, ad)| ad.look_idx.is_some()).collect();
+        assert_eq!((named.len(), girls.len()), (4, 10));
+        let port_gellhorn = girls.iter().filter(|(_, ad)| ad.pickup_pos == CLUB_DELIGHTS_POS).count();
+        assert_eq!(port_gellhorn, 7, "Port Gellhorn (Delights Cabaret) dancers");
+        for ad in &named {
+            assert!(ad.outfit_id.is_some() && ad.look_idx.is_none() && !ad.nude_profile.auto_tone, "{}", ad.display_name);
+        }
+        let pools = [0x4280_DAAF_AEE2_7BD2u64, 0x56B0_67BC_55B5_3E42, 0xE40E_6405_A4E8_DE3C];
+        let mut seen = std::collections::HashSet::new();
+        for &(i, ad) in &girls {
+            assert_eq!(ad.display_name_cstr.to_str().unwrap(), ad.display_name);
+            assert!(pools.contains(&ad.model_key), "{} uses an unverified model", ad.display_name);
+            assert!(ad.outfit_id.is_none() && ad.look_idx.is_some());
+            assert!(seen.insert((ad.model_key, ad.look_idx)), "duplicate look on {}", ad.display_name);
+            assert!(ad.nude_profile.auto_tone);
+            assert_eq!(ad.portrait_tex_id, PORTRAIT_PLACEHOLDER);
+            assert!((150..=250).contains(&ad.rate_usd));
+            let rate = format!("${}", ad.rate_usd);
+            for text in [ad.subtitle_cstr, ad.body_cstr, ad.chat_resp_cstr] {
+                assert!(text.to_str().unwrap().contains(&rate), "{}: rate missing in text", ad.display_name);
+            }
+            let spec = ad.to_companion_spec(i);
+            assert_eq!((spec.look_idx, spec.outfit_id), (ad.look_idx, None));
+        }
     }
 
     #[test]
@@ -2872,6 +3276,13 @@ mod tests {
             assert!(!spec.is_mandy_bootycall);
         }
         assert_eq!(FAPPAGES_MALE_ADS.len(), AD_COUNT);
+        // Every place of Lucia's list shows one of her escorts, in turn, with his own profile.
+        for i in 0..AD_COUNT {
+            let m = i % MALE_AD_COUNT;
+            assert_eq!(FAPPAGES_MALE_ADS[i].display_name, FAPPAGES_MALE_AD_LIST[m].display_name);
+            assert_eq!(FAPPAGES_MALE_NUDE_PROFILES[i], FAPPAGES_MALE_NUDE_PROFILE_LIST[m]);
+            assert_eq!(FAPPAGES_MALE_ADS[i].look_idx, None);
+        }
         for (i, ad) in FAPPAGES_MALE_ADS.iter().enumerate() {
             assert_ne!(ad.model_key, 0, "male ad {i} missing model_key");
             assert_ne!(ad.portrait_tex_id, 0, "male ad {i} missing portrait");

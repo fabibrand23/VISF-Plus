@@ -38,9 +38,12 @@ use crate::rva::{
     set_group_separation_range_locked, set_native_blip_coords_locked, set_native_blip_route_locked,
     set_native_gps_blip_locked, set_ped_as_group_member_locked,
     set_ped_never_leaves_group_locked,
-    set_ped_prompt_name_hash_locked, spawn_world_ped_stock_locked,
+    set_ped_prompt_name_hash_locked,
     task_follow_nav_mesh_to_coord_locked, task_leave_vehicle_locked, task_wander_standard_locked,
     unconfigure_companion_ped_locked,
+};
+use crate::rva::{
+    WORLD_PROBE_FLAGS_MAP_AND_PROPS, entity_yaw, freeze_entity_locked, probe_surface_z, probe_world_ray,
 };
 use crate::undress::{FemaleNudeProfile, MaleNudeProfile};
 
@@ -50,6 +53,8 @@ pub struct CompanionSpec {
     pub display_name: &'static str,
     pub model_key: u64,
     pub outfit_id: Option<u32>,
+    /// Look index in the model's own look table (dancer pools), used when `outfit_id` is `None`.
+    pub look_idx: Option<u32>,
     pub prompt_name_hash: u32,
     pub pickup_pos: Vec3,
     pub pickup_area_name: &'static str,
@@ -81,6 +86,7 @@ impl CompanionSpec {
             display_name: "Mandy",
             model_key: MANDY_MODEL_KEY,
             outfit_id: Some(MANDY_PIPEWORK_OUTFIT_ID),
+            look_idx: None,
             prompt_name_hash: MANDY_PROMPT_NAME_HASH,
             pickup_pos: MANDY_HOUSE_PICKUP_POS,
             pickup_area_name: "her place in Key Lento",
@@ -126,6 +132,11 @@ const PICKUP_TIMEOUT_MS: u64 = 20 * 60 * 1000;
 
 /// Distance within which native crib `CUiPrompt`s appear when both Jason & Mandy are on foot in a safehouse.
 const CRIB_PROMPT_DIST_M: f32 = 4.2;
+const SEND_HOME_PROMPT_DIST_M: f32 = 1.5;
+
+/// VISF+ 3.0.2: a booked Lucia / Jason is the real one only when that one is this close to the
+/// player (upstream took the real one at any distance).
+const ADOPT_PROTAGONIST_MAX_M: f32 = 60.0;
 
 /// Separation range set on Jason's `PLAYER_GROUP` (`CPedGroup + 0x101C`) before adding Mandy,
 /// since `SET_PED_AS_GROUP_MEMBER` (`0x144BE21E0`) checks `IsWithinSeparationRange` (`0x144151920`).
@@ -270,6 +281,44 @@ pub enum SpawnMode {
     PickupAtMandyHouse,
     /// Mode B: Player is already at/near a safehouse (<= 80 m) -> companion walks up to the crib/apartment.
     WalkUpAtJasonsCrib,
+}
+
+/// "Clear the club": the teleport to her club starts this long after the reply was sent, once
+/// the phone has been away for `CLUB_TELEPORT_PHONE_REST_MS`. Never with the phone up, and never
+/// in the moment it is put away: Jason was moved and frozen while he was still stowing it, and
+/// stood locked in place at the club afterwards (v1.0.7 log).
+pub const CLUB_TELEPORT_DELAY_MS: u64 = 2_000;
+pub const CLUB_TELEPORT_PHONE_REST_MS: u64 = 1_500;
+/// While the trip waits for the phone, the player is reminded this often.
+pub const CLUB_TELEPORT_REMIND_MS: u64 = 15_000;
+
+/// Pure: is the club teleport to be started now? `due_ms` 0 = none is waiting;
+/// `phone_last_up_ms`: when the phone was last seen in his hand (0 = not since the reply).
+pub fn club_teleport_now(due_ms: u64, now_ms: u64, phone_open: bool, phone_last_up_ms: u64) -> bool {
+    due_ms != 0 && now_ms >= due_ms && !phone_open && now_ms.saturating_sub(phone_last_up_ms) >= CLUB_TELEPORT_PHONE_REST_MS
+}
+
+/// After a teleport landed, Jason is set free again at these times (ms after the landing): the
+/// freeze is lifted once more, in case the first time did not take.
+const TELEPORT_UNSTICK_MS: [u64; 2] = [300, 1_200];
+/// ...and this long after the landing the log says how far he has moved since.
+const TELEPORT_CHECK_MS: u64 = 6_000;
+
+/// Pure: what the booking costs when she is sent home: `club_clear::CLUB_USD` for a cleared
+/// club, else her own rate or the extra-girls package (`extra_girl::package_price`).
+pub fn booking_price(rate_usd: u32, girls_came: usize, club: bool) -> u32 {
+    if club { crate::club_clear::CLUB_USD } else { crate::extra_girl::package_price(rate_usd, girls_came) }
+}
+
+/// Pure: the spawn mode for the reply Jason sent. "I'll pick you up" always means her pickup spot;
+/// everything else keeps the automatic mode ("come to me" away from his place is then turned into a
+/// drop-off near him by the caller).
+pub fn meet_mode(choice: crate::phone::MeetChoice, auto: SpawnMode) -> SpawnMode {
+    match choice {
+        // "Clear the club": he is taken to her club, where she waits.
+        crate::phone::MeetChoice::PickUp | crate::phone::MeetChoice::ClearClub => SpawnMode::PickupAtMandyHouse,
+        _ => auto,
+    }
 }
 
 /// Pure helper selecting Mode A (pickup at companion's spot) vs Mode B (walk up at the player's
@@ -801,6 +850,15 @@ struct BootycallState {
     pending_rejoin_after_apt_activity: bool,
     pending_cash_verify: Option<PendingCashVerify>,
     model_req: Option<Box<PinnedPedModelReq>>,
+    pending_spawn: Option<CompanionSpawn>,
+    /// Teleport-to-partner request queued from the frame thread (VISF Teleport Edition).
+    pending_teleport: bool,
+    /// "Bring her here" request queued from the frame thread (VISF Teleport Edition).
+    pending_call_here: bool,
+    /// She was called to Jason: charge `CALL_HERE_FEE_USD` when she spawns next to him.
+    call_here_fee_pending: bool,
+    /// In-flight teleport: Jason hovers frozen above the pickup spot until its collision streams in.
+    teleport: Option<TeleportJob>,
     /// Cached entrance doorway coordinate when the companion entered an interior apartment/suite,
     /// used for clean doorway walk-out on `"Send Home"`.
     apt_exit_door: Option<Vec3>,
@@ -817,10 +875,28 @@ struct BootycallState {
     flee_sample_mpos: Vec3,
     flee_sample_dist: f32,
     last_flee_recover_ms: u64,
+    /// This booking was sent with "... with an extra girl": `extra_girl` brings a second woman.
+    extra_wanted: bool,
+    /// Lucia was booked with "Bring Lucia's Twin": the extra girl is her twin sister (VISF+ 2.3.0).
+    twin_wanted: bool,
+    /// "Clear the club": Jason is taken to her club once the phone is put away (0 = nothing due).
+    club_teleport_due_ms: u64,
+    /// When the phone was last seen in his hand, and when he was last reminded to put it away.
+    phone_last_up_ms: u64,
+    club_reminded_ms: u64,
+    /// A teleport landed: `(player, where, when, releases done)`, for the releases after it.
+    landed: Option<(usize, Vec3, u64, usize)>,
     /// Original `CRelationshipGroup` hash of each recruited companion `(ped, handle, orig_rel_hash)`
     /// so dismissal and "Dismiss All Followers" cleanly restore ambient relationship & flags.
     recruited_history: Vec<(usize, u32, u32)>,
 }
+
+struct CompanionSpawn {
+    ticket: crate::club_dancers::GuestSpawnTicket,
+    dressed_at: Option<u64>,
+}
+
+const COMPANION_INIT_DELAY_MS: u64 = 250;
 
 impl BootycallState {
     const fn new() -> Self {
@@ -846,6 +922,11 @@ impl BootycallState {
             pending_rejoin_after_apt_activity: false,
             pending_cash_verify: None,
             model_req: None,
+            pending_spawn: None,
+            pending_teleport: false,
+            pending_call_here: false,
+            call_here_fee_pending: false,
+            teleport: None,
             apt_exit_door: None,
             interior_spawn_guard: None,
             floor_mismatch_since_ms: 0,
@@ -854,9 +935,53 @@ impl BootycallState {
             flee_sample_mpos: Vec3::ZERO,
             flee_sample_dist: 0.0,
             last_flee_recover_ms: 0,
+            extra_wanted: false,
+            twin_wanted: false,
+            club_teleport_due_ms: 0,
+            phone_last_up_ms: 0,
+            club_reminded_ms: 0,
+            landed: None,
             recruited_history: Vec::new(),
         }
     }
+}
+
+/// What `extra_girl` needs to know about the booked partner, once per pump.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MainForExtra {
+    /// No partner ped in the world (nothing booked, on her way, or gone).
+    None,
+    /// She waits at her pickup spot.
+    Waiting(usize),
+    /// She follows the player.
+    Following(usize),
+    /// She is in a scene.
+    InScene(usize),
+    /// She was sent home and walks off.
+    Leaving,
+}
+
+/// Pure: the partner's state for the extra girl.
+fn main_for_extra_of(phase: &Phase) -> MainForExtra {
+    match *phase {
+        Phase::PickupWait { mandy, .. } => MainForExtra::Waiting(mandy),
+        Phase::Following { mandy, .. } => MainForExtra::Following(mandy),
+        Phase::InScene { mandy, .. } => MainForExtra::InScene(mandy),
+        Phase::Dismissing { .. } => MainForExtra::Leaving,
+        Phase::Idle | Phase::ApproachingPickup { .. } | Phase::StreamingModel { .. } => MainForExtra::None,
+    }
+}
+
+/// `(an extra girl is wanted for this booking, the partner's state, the partner's spec, the
+/// extra girl is Lucia's twin)`. `None` while the state is busy (try again on the next pump).
+pub fn main_for_extra() -> Option<(bool, MainForExtra, CompanionSpec, bool)> {
+    let st = STATE.try_lock().ok()?;
+    Some((st.extra_wanted, main_for_extra_of(&st.phase), st.active_spec, st.twin_wanted))
+}
+
+/// Adds the extra girl to the player's group exactly like the partner (script thread).
+pub(crate) unsafe fn join_group_for_extra(player: usize, ped: usize) -> Option<GroupId16> {
+    unsafe { join_player_group_locked(player, ped, "extra girl") }.0
 }
 
 /// Detects whether a companion ped is actively fleeing away from the player over a sample window,
@@ -984,6 +1109,10 @@ pub fn is_dismissing_ped(ped: usize, handle: u32) -> bool {
 }
 
 #[inline]
+pub fn dismiss_prompt_visible() -> bool {
+    DISMISS_PROMPT_VISIBLE.load(Ordering::Acquire)
+}
+
 pub fn crib_prompts_visible() -> bool {
     CRIB_PROMPTS_VISIBLE.load(Ordering::Acquire) || DISMISS_PROMPT_VISIBLE.load(Ordering::Acquire)
 }
@@ -1146,6 +1275,11 @@ pub fn active_companion_name() -> &'static str {
 
 /// Queues summoning any companion (`CompanionSpec::mandy()` or a Fappages stripper).
 pub fn request_start_companion(spec: CompanionSpec) {
+    // The women taken out in VISF+ 2.4.0 are never brought into the world, whoever asks.
+    if crate::fappages::is_removed_woman(spec.display_name, spec.model_key, spec.outfit_id) {
+        tracing::warn!("intimacy/bootycall: '{}' was taken out of the mod - not summoned", spec.display_name);
+        return;
+    }
     if let Ok(mut st) = STATE.lock() {
         st.pending_spec = Some(spec);
         st.pending_start = true;
@@ -1253,6 +1387,489 @@ pub fn on_scene_stopped(completed_normally: bool) {
 }
 
 /// Called when the user disables the Intimacy mod or Mandy Bootycall toggle.
+// ============================================================================
+// Teleport To Partner (VISF Teleport Edition)
+// ============================================================================
+
+/// Landing distance from the partner's pickup spot (m): close enough that she joins Jason's group
+/// at once (`PICKUP_ENGAGE_DIST_M`), far enough never to spawn inside her.
+pub const TELEPORT_STANDOFF_M: f32 = 2.2;
+/// Jason already this close to the pickup spot -> the teleport is refused ("you're already here").
+pub const TELEPORT_MIN_DIST_M: f32 = 25.0;
+/// Jason hovers frozen this far above the pickup spot while its map collision streams in.
+const TELEPORT_STAGE_LIFT_M: f32 = 2.0;
+/// Minimum frozen wait after the jump before probing for ground.
+const TELEPORT_MIN_SETTLE_MS: u64 = 700;
+/// Hard cap: land on the known-good pickup coordinates even if no probe ever sees ground.
+const TELEPORT_MAX_SETTLE_MS: u64 = 6000;
+/// Standing ped root height above the floor (matches `rva::adjust_anchor_for_boundaries`).
+const TELEPORT_STANDING_ABOVE_FLOOR: f32 = 0.96;
+
+#[derive(Clone, Copy, Debug)]
+struct TeleportJob {
+    player: usize,
+    target: Vec3,
+    from: Vec3,
+    started_ms: u64,
+}
+
+/// Where a teleport should take Jason for the current companion phase.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum TeleportTarget {
+    /// She is (or will be spawned) at this pickup spot.
+    Pickup(Vec3),
+    /// She is already spawned and waiting: use her live position, falling back to the pickup spot.
+    Ped(usize, Vec3),
+    /// She already walks with Jason (or walks up to his crib): nothing to do.
+    AlreadyTogether,
+    /// No booked partner.
+    NothingBooked,
+}
+
+fn teleport_target_for(phase: &Phase, pickup_pos: Vec3) -> TeleportTarget {
+    match *phase {
+        Phase::ApproachingPickup { .. } => TeleportTarget::Pickup(pickup_pos),
+        Phase::StreamingModel { mode: SpawnMode::PickupAtMandyHouse, spawn_pos, .. } => TeleportTarget::Pickup(spawn_pos),
+        Phase::PickupWait { mandy, .. } => TeleportTarget::Ped(mandy, pickup_pos),
+        Phase::StreamingModel { .. } | Phase::Following { .. } | Phase::InScene { .. } => TeleportTarget::AlreadyTogether,
+        Phase::Idle | Phase::Dismissing { .. } => TeleportTarget::NothingBooked,
+    }
+}
+
+/// 8 candidate landing spots `TELEPORT_STANDOFF_M` around `target`, nearest-first to the side Jason
+/// came from (usually the street side of the club / house), then alternating left/right around her.
+pub fn teleport_candidates(target: Vec3, from: Vec3) -> [Vec3; 8] {
+    let (mut dx, mut dy) = (from.x - target.x, from.y - target.y);
+    let len = (dx * dx + dy * dy).sqrt();
+    if !len.is_finite() || len < 0.01 {
+        dx = 0.0;
+        dy = -1.0;
+    } else {
+        dx /= len;
+        dy /= len;
+    }
+    let base = dy.atan2(dx);
+    let q = std::f32::consts::FRAC_PI_4;
+    let offsets = [0.0, q, -q, 2.0 * q, -2.0 * q, 3.0 * q, -3.0 * q, 4.0 * q];
+    offsets.map(|o| {
+        let a = base + o;
+        Vec3::new(target.x + a.cos() * TELEPORT_STANDOFF_M, target.y + a.sin() * TELEPORT_STANDOFF_M, target.z)
+    })
+}
+
+/// GTA 6 heading (`atan2(-fwd.x, fwd.y)`, as `rva::entity_yaw`) for a ped at `from` looking at `to`.
+pub fn yaw_facing(from: Vec3, to: Vec3) -> f32 {
+    (-(to.x - from.x)).atan2(to.y - from.y)
+}
+
+/// One-line on-screen hint naming the current teleport binds (empty if both are unbound).
+pub fn teleport_hint() -> String {
+    // The VISF HUD lists the buttons in its own footer.
+    if crate::hud::enabled() {
+        return String::new();
+    }
+    let b = crate::keybinds::current();
+    let pad = b.get_pad(crate::keybinds::PadAction::TeleportToPartner);
+    let kb = b.get(crate::keybinds::Action::TeleportToPartner);
+    let mut parts: Vec<String> = Vec::new();
+    if pad.button != 0 {
+        parts.push(pad.format_ini());
+    }
+    if !kb.is_none() {
+        parts.push(kb.format_ini());
+    }
+    if parts.is_empty() { String::new() } else { format!(" Teleport: {}.", parts.join(" / ")) }
+}
+
+/// Frame thread: Jason pressed the teleport bind (free-roam, on foot, phone closed).
+pub fn request_teleport_to_companion() {
+    if !crate::is_enabled() || !crate::phone::is_bootycall_enabled() {
+        return;
+    }
+    if crate::is_scene_active() || crate::native_ui::is_modal_open() || crate::rva::is_cellphone_active() {
+        return;
+    }
+    let Ok(mut st) = STATE.lock() else { return };
+    if matches!(st.phase, Phase::Idle) {
+        crate::undress::request_toast("TELEPORT", "No booked partner is waiting for you. Book one on Fappages or Pester first.", 3.5);
+        return;
+    }
+    if st.teleport.is_some() {
+        return;
+    }
+    st.pending_teleport = true;
+    HAS_SCRIPT_WORK.store(true, Ordering::Release);
+    tracing::info!("intimacy/bootycall: teleport to '{}' requested", st.active_spec.display_name);
+}
+
+/// Script thread: validates the request and lifts Jason, frozen, above the pickup spot.
+unsafe fn begin_teleport_locked(st: &mut BootycallState, player: usize, ppos: Vec3, now_ms: u64) {
+    let spec = st.active_spec;
+    if ped_current_vehicle(player).is_some() {
+        crate::undress::request_toast("TELEPORT", &format!("Get out of your vehicle first, then teleport to {}.", spec.display_name), 3.5);
+        return;
+    }
+    let target = match teleport_target_for(&st.phase, spec.pickup_pos) {
+        TeleportTarget::Pickup(p) => p,
+        TeleportTarget::Ped(mandy, fallback) => {
+            if is_ped_live(mandy) && !is_ped_dead_or_dying(mandy) {
+                entity_world_pos(mandy).unwrap_or(fallback)
+            } else {
+                fallback
+            }
+        }
+        TeleportTarget::AlreadyTogether => {
+            crate::undress::request_toast("TELEPORT", &format!("{} is already with you.", spec.display_name), 3.0);
+            return;
+        }
+        TeleportTarget::NothingBooked => {
+            crate::undress::request_toast("TELEPORT", "No booked partner is waiting for you.", 3.0);
+            return;
+        }
+    };
+    if !(target.x.is_finite() && target.y.is_finite() && target.z.is_finite()) {
+        return;
+    }
+    if ppos.dist_2d(target) < TELEPORT_MIN_DIST_M {
+        crate::undress::request_toast("TELEPORT", &format!("You're already at {}.", spec.pickup_area_name), 3.0);
+        return;
+    }
+    let stage = Vec3::new(target.x, target.y, target.z + TELEPORT_STAGE_LIFT_M);
+    unsafe {
+        set_entity_coords_locked(player, stage, yaw_facing(ppos, target));
+        freeze_entity_locked(player, true);
+    }
+    st.teleport = Some(TeleportJob { player, target, from: ppos, started_ms: now_ms });
+    crate::undress::request_toast(
+        &spec.display_name.to_uppercase(),
+        &format!("Teleporting to {} at {}...", spec.display_name, spec.pickup_area_name),
+        2.5,
+    );
+    tracing::info!(
+        "intimacy/bootycall: teleport begin -> '{}' target=({:.2},{:.2},{:.2}) from=({:.1},{:.1},{:.1}) dist={:.0}m",
+        spec.display_name,
+        target.x,
+        target.y,
+        target.z,
+        ppos.x,
+        ppos.y,
+        ppos.z,
+        ppos.dist_2d(target),
+    );
+}
+
+/// Picks a grounded, unobstructed landing spot next to `target` once collision is loaded.
+fn pick_teleport_landing(target: Vec3, ground_z: f32, from: Vec3) -> Vec3 {
+    for c in teleport_candidates(target, from) {
+        let Some(gz) = probe_surface_z(c.x, c.y, target.z) else { continue };
+        if (gz - ground_z).abs() > 0.9 {
+            continue; // stairs, ledge, or a different floor
+        }
+        let blocked = [0.45f32, 1.1].iter().any(|&h| {
+            probe_world_ray(
+                Vec3::new(target.x, target.y, ground_z + h),
+                Vec3::new(c.x, c.y, ground_z + h),
+                WORLD_PROBE_FLAGS_MAP_AND_PROPS,
+            )
+            .is_some()
+        });
+        if !blocked {
+            return Vec3::new(c.x, c.y, gz + TELEPORT_STANDING_ABOVE_FLOOR);
+        }
+    }
+    Vec3::new(target.x, target.y, ground_z + TELEPORT_STANDING_ABOVE_FLOOR)
+}
+
+/// Script thread: once the destination has collision (or the safety cap passes), drops Jason next to her.
+unsafe fn advance_teleport_locked(st: &mut BootycallState, now_ms: u64) {
+    let Some(job) = st.teleport else { return };
+    if !is_ped_live(job.player) {
+        st.teleport = None;
+        return;
+    }
+    let elapsed = now_ms.saturating_sub(job.started_ms);
+    if elapsed < TELEPORT_MIN_SETTLE_MS {
+        return;
+    }
+    let landing = match probe_surface_z(job.target.x, job.target.y, job.target.z) {
+        Some(gz) => pick_teleport_landing(job.target, gz, job.from),
+        None if elapsed >= TELEPORT_MAX_SETTLE_MS => job.target, // pickup coords are a verified standing spot
+        None => return,
+    };
+    unsafe {
+        set_entity_coords_locked(job.player, landing, yaw_facing(landing, job.target));
+        freeze_entity_locked(job.player, false);
+    }
+    st.teleport = None;
+    st.landed = Some((job.player, landing, now_ms, 0));
+    let name = st.active_spec.display_name;
+    crate::undress::request_toast(&name.to_uppercase(), &format!("{name} is right here. She'll follow you."), 3.0);
+    tracing::info!(
+        "intimacy/bootycall: teleport landed '{name}' at ({:.2},{:.2},{:.2}) after {elapsed}ms",
+        landing.x,
+        landing.y,
+        landing.z
+    );
+}
+
+/// Drops any in-flight teleport, always unfreezing Jason (abort, world teardown, mod off).
+unsafe fn release_teleport_locked(st: &mut BootycallState) {
+    st.pending_teleport = false;
+    st.pending_call_here = false;
+    st.call_here_fee_pending = false;
+    if let Some(job) = st.teleport.take() {
+        if is_ped_live(job.player) {
+            unsafe { freeze_entity_locked(job.player, false) };
+        }
+        tracing::info!("intimacy/bootycall: teleport cancelled, player unfrozen");
+    }
+}
+
+// ============================================================================
+// Bring Her Here (VISF Teleport Edition)
+// ============================================================================
+
+/// Fee for having a waiting partner brought to Jason instead of picking her up.
+pub const CALL_HERE_FEE_USD: u32 = 150;
+/// Drop-off distances from Jason (m), tried farthest first.
+const CALL_HERE_RINGS_M: [f32; 4] = [18.0, 13.0, 9.0, 5.5];
+/// Directions relative to "straight behind Jason" (degrees), so she appears out of view first.
+const CALL_HERE_ANGLES_DEG: [f32; 9] = [0.0, 35.0, -35.0, 70.0, -70.0, 110.0, -110.0, 150.0, -150.0];
+
+/// Pure: drop-off candidates around Jason (heading `player_yaw`, GTA convention), farthest ring
+/// first, each ring starting right behind him.
+pub fn call_here_candidates(player: Vec3, player_yaw: f32) -> Vec<Vec3> {
+    let mut out = Vec::with_capacity(CALL_HERE_RINGS_M.len() * CALL_HERE_ANGLES_DEG.len());
+    for d in CALL_HERE_RINGS_M {
+        for a in CALL_HERE_ANGLES_DEG {
+            let ang = player_yaw + std::f32::consts::PI + a.to_radians();
+            out.push(Vec3::new(player.x - ang.sin() * d, player.y + ang.cos() * d, player.z));
+        }
+    }
+    out
+}
+
+/// Pure: enough cash for the fee? An unreadable wallet (`None`) does not block the call.
+pub fn can_afford_call_here(wallet_usd: Option<i64>) -> bool {
+    wallet_usd.is_none_or(|w| w >= i64::from(CALL_HERE_FEE_USD))
+}
+
+/// What the HUD shows about a booked partner in free roam.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PartnerHud {
+    /// She waits at her pickup spot.
+    Waiting { name: &'static str, area: &'static str, pos: Vec3 },
+    /// She is being brought / walks up to Jason.
+    Coming { name: &'static str },
+    /// She follows Jason around (her ped).
+    Following { name: &'static str, ped: usize },
+}
+
+fn partner_hud_for(phase: &Phase, spec: &CompanionSpec) -> Option<PartnerHud> {
+    let waiting = |pos| Some(PartnerHud::Waiting { name: spec.display_name, area: spec.pickup_area_name, pos });
+    match *phase {
+        Phase::ApproachingPickup { .. } | Phase::PickupWait { .. } => waiting(spec.pickup_pos),
+        Phase::StreamingModel { mode: SpawnMode::PickupAtMandyHouse, spawn_pos, .. } => waiting(spawn_pos),
+        Phase::StreamingModel { .. } => Some(PartnerHud::Coming { name: spec.display_name }),
+        Phase::Following { mandy, .. } => Some(PartnerHud::Following { name: spec.display_name, ped: mandy }),
+        Phase::Idle | Phase::InScene { .. } | Phase::Dismissing { .. } => None,
+    }
+}
+
+/// Frame thread: the booked partner who currently follows Jason in free roam (her ped), if any.
+pub fn following_companion() -> Option<usize> {
+    match STATE.lock().ok()?.phase {
+        Phase::Following { mandy, .. } => Some(mandy),
+        _ => None,
+    }
+}
+
+/// Frame thread: the booked partner's ped while she exists in the world (waiting, following, in a
+/// scene, leaving) and whether she is waiting for or following Jason right now.
+pub fn tracked_partner() -> Option<(usize, bool)> {
+    let st = STATE.lock().ok()?;
+    let (ped, _) = st.phase.tracked_mandy()?;
+    Some((ped, matches!(st.phase, Phase::PickupWait { .. } | Phase::Following { .. })))
+}
+
+/// Frame thread: partner state for the HUD (`None` = nothing to show).
+pub fn hud_partner() -> Option<PartnerHud> {
+    let st = STATE.lock().ok()?;
+    partner_hud_for(&st.phase, &st.active_spec)
+}
+
+/// Frame thread: Jason pressed the "bring her here" bind (free-roam, phone closed).
+pub fn request_call_here() {
+    if !crate::is_enabled() || !crate::phone::is_bootycall_enabled() {
+        return;
+    }
+    if crate::is_scene_active() || crate::native_ui::is_modal_open() || crate::rva::is_cellphone_active() {
+        return;
+    }
+    let Ok(mut st) = STATE.lock() else { return };
+    if matches!(st.phase, Phase::Idle) {
+        crate::undress::request_toast("PARTNER", "No booked partner is waiting. Book one on Fappages or Pester first.", 3.5);
+        return;
+    }
+    st.pending_call_here = true;
+    HAS_SCRIPT_WORK.store(true, Ordering::Release);
+    tracing::info!("intimacy/bootycall: bring '{}' here requested", st.active_spec.display_name);
+}
+
+/// Picks a grounded spot near Jason with a free line to him, out of his view if possible.
+fn pick_call_here_spot(ppos: Vec3, yaw: f32) -> Vec3 {
+    for c in call_here_candidates(ppos, yaw) {
+        // The ground there may be a little higher or lower than where Jason stands.
+        let ground = [0.0f32, 1.3, -1.3].iter().find_map(|dz| probe_surface_z(c.x, c.y, ppos.z + dz));
+        let Some(g) = ground else { continue };
+        let blocked = probe_world_ray(ppos, Vec3::new(c.x, c.y, g + 0.9), WORLD_PROBE_FLAGS_MAP_AND_PROPS).is_some();
+        if !blocked {
+            return Vec3::new(c.x, c.y, g + TELEPORT_STANDING_ABOVE_FLOOR);
+        }
+    }
+    // VISF+ 3.6.5: no free line of sight (something low in the way, a slope, his own car): the
+    // places again, looked at like those of the extra girls. Still as far away as possible.
+    if let Some(p) = crate::extra_girl::first_free_stand(&call_here_candidates(ppos, yaw), ppos) {
+        return p;
+    }
+    // Nothing free around: right next to him.
+    let gz = probe_surface_z(ppos.x, ppos.y, ppos.z).unwrap_or(ppos.z - TELEPORT_STANDING_ABOVE_FLOOR);
+    let behind = Vec3::new(ppos.x + yaw.sin() * 3.0, ppos.y - yaw.cos() * 3.0, ppos.z);
+    pick_teleport_landing(ppos, gz, behind)
+}
+
+/// Charges the fee from Jason's wallet; returns what was actually taken.
+unsafe fn charge_call_here_fee_locked(st: &mut BootycallState, now_ms: u64) -> i64 {
+    let name = st.active_spec.display_name;
+    let Some(res) = (unsafe { crate::rva::remove_player_cash_locked(CALL_HERE_FEE_USD) }) else { return 0 };
+    let accepted = res.deducted_usd > 0
+        && ((res.op_id != 0 && res.op_id != u32::MAX) || res.after_immediate.sp_96f2 < res.before.sp_96f2);
+    if !accepted {
+        return 0;
+    }
+    st.pending_cash_verify = Some(PendingCashVerify {
+        companion_name: name,
+        deducted_usd: res.deducted_usd,
+        op_id: res.op_id,
+        before: res.before,
+        verify_at_ms: now_ms.saturating_add(400),
+    });
+    HAS_SCRIPT_WORK.store(true, Ordering::Release);
+    res.deducted_usd
+}
+
+fn call_here_arrival_text(name: &str, paid_usd: i64) -> String {
+    if paid_usd > 0 {
+        format!("{name} got dropped off nearby (-${paid_usd}) - she's walking over.")
+    } else {
+        format!("{name} got dropped off nearby - she's walking over.")
+    }
+}
+
+/// Script thread: brings a partner who waits at her pickup spot to Jason for `CALL_HERE_FEE_USD`.
+unsafe fn begin_call_here_locked(st: &mut BootycallState, player: usize, ppos: Vec3, now_ms: u64) {
+    let spec = st.active_spec;
+    let name = spec.display_name;
+    let waiting = matches!(
+        st.phase,
+        Phase::ApproachingPickup { .. }
+            | Phase::PickupWait { .. }
+            | Phase::StreamingModel { mode: SpawnMode::PickupAtMandyHouse, .. }
+    );
+    if !waiting {
+        let body = match st.phase {
+            Phase::Idle | Phase::Dismissing { .. } => "No booked partner is waiting for you.".to_owned(),
+            _ => format!("{name} is already on her way or with you."),
+        };
+        crate::undress::request_toast("PARTNER", &body, 3.0);
+        return;
+    }
+    let wallet = unsafe { crate::rva::snapshot_player_cash_locked() }.map(|s| s.sp_96f2);
+    if !can_afford_call_here(wallet) {
+        crate::undress::request_toast(
+            "PARTNER",
+            &format!("You need ${CALL_HERE_FEE_USD} in cash to have {name} brought to you."),
+            4.0,
+        );
+        return;
+    }
+    let spot = pick_call_here_spot(ppos, entity_yaw(player));
+    let drop_blip = |blip_id: i32| {
+        if blip_id != 0 {
+            unsafe {
+                clear_native_blip_route_locked();
+                set_native_gps_blip_locked(0);
+                remove_native_blip_locked(blip_id);
+            }
+        }
+    };
+    match st.phase {
+        Phase::ApproachingPickup { blip_id, .. } => {
+            drop_blip(blip_id);
+            st.model_req = Some(PinnedPedModelReq::new_boxed());
+            st.phase = Phase::StreamingModel {
+                mode: SpawnMode::WalkUpAtJasonsCrib,
+                spawn_pos: spot,
+                blip_id: 0,
+                started_ms: now_ms,
+                look_checked: false,
+                pipework_look: None,
+                look_wait_start_ms: 0,
+            };
+            st.call_here_fee_pending = true;
+        }
+        Phase::StreamingModel { blip_id, started_ms, look_checked, pipework_look, look_wait_start_ms, .. } => {
+            st.pending_spawn = None;
+            drop_blip(blip_id);
+            st.phase = Phase::StreamingModel {
+                mode: SpawnMode::WalkUpAtJasonsCrib,
+                spawn_pos: spot,
+                blip_id: 0,
+                started_ms,
+                look_checked,
+                pipework_look,
+                look_wait_start_ms,
+            };
+            st.call_here_fee_pending = true;
+        }
+        Phase::PickupWait { mandy, mandy_handle, blip_id, .. } => {
+            if !is_tracked_companion(mandy, mandy_handle, spec.model_key) || is_ped_dead_or_dying(mandy) {
+                crate::undress::request_toast("PARTNER", &format!("{name} can't come right now."), 3.0);
+                return;
+            }
+            unsafe {
+                clear_native_blip_route_locked();
+                set_native_gps_blip_locked(0);
+                set_entity_coords_locked(mandy, spot, yaw_facing(spot, ppos));
+                if blip_id != 0 {
+                    set_native_blip_coords_locked(blip_id, spot);
+                }
+            }
+            let (group, rel_before) = unsafe { join_player_group_locked(player, mandy, "CallHere") };
+            record_recruited_ped(&mut st.recruited_history, mandy, rel_before);
+            let paid = unsafe { charge_call_here_fee_locked(st, now_ms) };
+            crate::undress::request_toast(&name.to_uppercase(), &call_here_arrival_text(name, paid), 5.0);
+            st.phase = Phase::Following {
+                mandy,
+                mandy_handle,
+                blip_id,
+                crib_blip_id: 0,
+                group,
+                last_blip_ms: now_ms,
+                last_log_ms: now_ms,
+            };
+        }
+        _ => {}
+    }
+    tracing::info!(
+        "intimacy/bootycall: bringing '{name}' to Jason at ({:.2},{:.2},{:.2}), {:.1}m away (wallet={wallet:?})",
+        spot.x,
+        spot.y,
+        spot.z,
+        ppos.dist(spot)
+    );
+}
+
 pub fn request_abort() {
     CRIB_PROMPTS_VISIBLE.store(false, Ordering::Release);
     DISMISS_PROMPT_VISIBLE.store(false, Ordering::Release);
@@ -1290,6 +1907,12 @@ pub fn tick_frame(
 
     // 1. Consume completed WhatUp! bootycall invite from `phone.rs` (Mandy, Lucia, Story Males, Fappages, Pester)
     if let Some(spec) = crate::phone::take_companion_invite_accepted() {
+        // Vicki booked: her voice folder ("Vicki" in its name) becomes the partner voice.
+        // Vicki and Lucia bring a voice of their own, if there is a folder for it.
+        let needle = crate::voice_pack::own_voice_needle(spec.display_name, spec.model_key);
+        if let Some(text) = crate::voice_pack::on_booking(spec.display_name, needle) {
+            crate::undress::request_toast("VOICES", &text, 4.0);
+        }
         request_start_companion(spec);
     }
 
@@ -1457,6 +2080,15 @@ pub fn tick_frame(
             ("Mandy", true, false)
         }
     };
+
+    // 2a0. VISF+ 3.0.2: the pole prompt ("Pole Dance: <name>" / "Stop <name>'s Pole Dance").
+    if ui_free && FURNITURE_PROMPT_VISIBLE.load(Ordering::Acquire) && furn_primary && crate::pole_npc::prompt_shown() {
+        FURNITURE_PROMPT_VISIBLE.store(false, Ordering::Release);
+        crate::pole_npc::on_prompt_pressed();
+        HAS_SCRIPT_WORK.store(true, Ordering::Release);
+        tracing::info!("intimacy/bootycall: player chose the pole prompt");
+        return;
+    }
 
     // 2a. Handle context-specific native furniture / public wall / car sex prompts
     if ui_free && FURNITURE_PROMPT_VISIBLE.load(Ordering::Acquire) && (furn_primary || furn_secondary) {
@@ -1653,10 +2285,10 @@ unsafe fn join_player_group_locked(player: usize, mandy: usize, context: &str) -
         let _ = set_group_separation_range_locked(&group, PLAYER_GROUP_SEPARATION_M);
         let _ = set_group_formation_locked(&group, 0);
         let _ = set_ped_as_group_member_locked(mandy, &group);
-        let _ = set_ped_never_leaves_group_locked(mandy, &group, true);
     }
     let in_group = unsafe { is_ped_in_group_of_locked(mandy, &group, false) };
     if in_group {
+        unsafe { set_ped_never_leaves_group_locked(mandy, &group, true) };
         tracing::info!(
             "intimacy/bootycall: {context}: companion joined native CPedGroup gid=({:#018x},{:#018x}) in_group=true rel=0x{rel_before:08X}->0x{rel_after:08X} block_ev={block_ok}",
             group.0[0],
@@ -1669,7 +2301,7 @@ unsafe fn join_player_group_locked(player: usize, mandy: usize, context: &str) -
             group.0[1],
         );
     }
-    (Some(group), rel_before)
+    (in_group.then_some(group), rel_before)
 }
 
 /// Removes `ped` from `player`'s native `CPedGroup`, clears `NeverLeavesGroup`, optionally
@@ -1687,7 +2319,7 @@ unsafe fn release_ped_from_player_group_locked(
     }
     let eff_group = group.or_else(|| local_player_ped().and_then(|p| unsafe { resolve_player_group_locked(p).0 }));
     unsafe {
-        if let Some(g) = eff_group {
+        if let Some(g) = eff_group.filter(|g| is_ped_in_group_of_locked(ped, g, false)) {
             let _ = set_ped_never_leaves_group_locked(ped, &g, false);
         }
         let _ = remove_ped_from_group_locked(ped);
@@ -1726,6 +2358,7 @@ unsafe fn leave_player_group_locked(
 }
 
 unsafe fn cleanup_all_locked(st: &mut BootycallState, destroy_ped: bool, reason: &str) {
+    unsafe { release_teleport_locked(st) };
     let model_key = st.active_spec.model_key;
     let effective_destroy = destroy_ped && !st.adopted_world_ped;
     crate::undress::set_protected_companion_ped(0);
@@ -1834,6 +2467,7 @@ unsafe fn cleanup_all_locked(st: &mut BootycallState, destroy_ped: bool, reason:
     if let Some(ref mut req) = st.model_req {
         unsafe { req.release_locked() };
     }
+    st.pending_spawn = None;
     st.model_req = None;
     st.apt_exit_door = None;
     st.interior_spawn_guard = None;
@@ -1850,6 +2484,10 @@ unsafe fn cleanup_all_locked(st: &mut BootycallState, destroy_ped: bool, reason:
     st.pending_enter_scene = false;
     st.pending_exit_scene = false;
     st.paid = false;
+    st.extra_wanted = false;
+    st.twin_wanted = false;
+    st.club_teleport_due_ms = 0;
+    crate::club_clear::end(reason);
     st.client_paid_base = false;
     st.client_paid_upsell = false;
     st.client_upsell_scene_pending = false;
@@ -1868,6 +2506,7 @@ unsafe fn cleanup_all_locked(st: &mut BootycallState, destroy_ped: bool, reason:
 /// native blip, task, or ped-destroy calls on a half-torn-down world (while still unlinking any
 /// active `CModelRequest` from `CStreaming` before dropping the pinned `Box`).
 unsafe fn reset_state_for_world_teardown_locked(st: &mut BootycallState, reason: &str) {
+    unsafe { release_teleport_locked(st) };
     crate::undress::set_protected_companion_ped(0);
     let prev_ped = ACTIVE_MANDY_PED.swap(0, Ordering::AcqRel);
     if prev_ped != 0 {
@@ -1885,6 +2524,7 @@ unsafe fn reset_state_for_world_teardown_locked(st: &mut BootycallState, reason:
     if let Some(ref mut req) = st.model_req {
         unsafe { req.release_locked() };
     }
+    st.pending_spawn = None;
     st.model_req = None;
     st.apt_exit_door = None;
     st.interior_spawn_guard = None;
@@ -1901,6 +2541,10 @@ unsafe fn reset_state_for_world_teardown_locked(st: &mut BootycallState, reason:
     st.pending_enter_scene = false;
     st.pending_exit_scene = false;
     st.paid = false;
+    st.extra_wanted = false;
+    st.twin_wanted = false;
+    st.club_teleport_due_ms = 0;
+    crate::club_clear::end(reason);
     st.client_paid_base = false;
     st.client_paid_upsell = false;
     st.client_upsell_scene_pending = false;
@@ -1926,6 +2570,8 @@ pub unsafe fn pump_script_thread_locked(now_ms: u64) {
         || st.pending_abort
         || st.pending_enter_scene
         || st.pending_exit_scene
+        || st.pending_teleport
+        || st.pending_call_here
         || st.pending_rejoin_after_apt_activity
         || !st.pending_client_credits.is_empty()
         || DISMISS_ALL_PENDING.load(Ordering::Acquire);
@@ -2148,6 +2794,7 @@ pub unsafe fn pump_script_thread_locked(now_ms: u64) {
             prompt_name_hash: 0,
             pickup_pos: mpos,
             pickup_area_name: if is_club { "the club" } else { "Vice City" },
+            look_idx: None,
             requires_pipework: false,
             is_mandy_bootycall: false,
             rate_usd: 0,
@@ -2246,6 +2893,33 @@ pub unsafe fn pump_script_thread_locked(now_ms: u64) {
             unsafe { cleanup_all_locked(&mut st, false, "no player pos on invite") };
             return;
         };
+        // The reply Jason sent in her chat: she comes to him, or he picks her up (VISF Teleport Edition).
+        let choice = crate::phone::take_meet_choice();
+        let mode = meet_mode(choice, select_spawn_mode_live(ppos));
+        // "... with extra girls": one to three more women come along (`extra_girl` spawns them
+        // next to the partner as soon as the partner is in the world).
+        st.extra_wanted = choice == crate::phone::MeetChoice::ComeWithExtra && !next_spec.is_male();
+        if st.extra_wanted {
+            crate::extra_girl::wake();
+            tracing::info!("intimacy/bootycall: '{}' is asked to bring extra girls", next_spec.display_name);
+        }
+        // "Bring Lucia's Twin" (VISF+ 2.3.0): Lucia comes to him with her twin sister, one extra
+        // girl of Lucia's own model (`extra_girl`, `lucia_look::twin_look`).
+        st.twin_wanted = choice == crate::phone::MeetChoice::ComeWithTwin && !next_spec.is_male();
+        if st.twin_wanted {
+            st.extra_wanted = true;
+            crate::extra_girl::wake();
+            tracing::info!("intimacy/bootycall: '{}' is asked to bring her twin sister", next_spec.display_name);
+        }
+        // "Clear the club": her club is emptied, Jason is taken there, and dancers arrive one
+        // by one as extra girls of this booking (`club_clear`, `extra_girl`).
+        if choice == crate::phone::MeetChoice::ClearClub && !next_spec.is_male() {
+            st.extra_wanted = true;
+            st.club_teleport_due_ms = now_ms + CLUB_TELEPORT_DELAY_MS;
+            crate::club_clear::begin(next_spec.pickup_pos);
+            crate::extra_girl::wake();
+            tracing::info!("intimacy/bootycall: '{}' clears the club at {}", next_spec.display_name, next_spec.pickup_area_name);
+        }
         // Anti-clone adoption for protagonist partners (Lucia / Jason): if the real world protagonist
         // is already loaded in `CPedPool`, adopt them directly into `PLAYER_GROUP` instead of spawning a clone!
         let mut adopted_protag = false;
@@ -2253,7 +2927,12 @@ pub unsafe fn pump_script_thread_locked(now_ms: u64) {
             let mut existing_live: Option<(usize, u32, Vec3)> = None;
             let mut best_d = f32::MAX;
             for_each_live_ped(player, |ped, pos, _| {
-                if !is_ped_dead_or_dying(ped) && is_ped_model(ped, next_spec.model_key) {
+                // VISF+ 3.0.2: only a Lucia / Jason near the player is taken over; one far away
+                // (5.8 km in a test) would have to come all the way: a new one comes instead.
+                if !is_ped_dead_or_dying(ped)
+                    && is_ped_model(ped, next_spec.model_key)
+                    && ppos.dist(pos) <= ADOPT_PROTAGONIST_MAX_M
+                {
                     if let Some(h) = entity_handle(ped) {
                         let d = ppos.dist(pos);
                         if d < best_d {
@@ -2322,7 +3001,6 @@ pub unsafe fn pump_script_thread_locked(now_ms: u64) {
             }
         }
         if !adopted_protag {
-            let mode = select_spawn_mode_live(ppos);
             st.apt_exit_door = None;
             st.floor_mismatch_since_ms = 0;
             st.flee_sample_ms = 0;
@@ -2334,22 +3012,35 @@ pub unsafe fn pump_script_thread_locked(now_ms: u64) {
                 let blip_id = unsafe {
                     create_companion_pickup_blip_locked(next_spec.pickup_pos, next_spec.display_name)
                 };
-                let toast_msg = if next_spec.is_paying_client {
+                if next_spec.is_paying_client {
                     let req = next_spec
                         .client_request_kind
                         .map_or("VIP Incall", |k| k.short_label());
-                    format!(
-                        "Head back to your Crosstown apartment — {} will meet you there for {} (+${}).",
-                        next_spec.display_name, req, next_spec.rate_usd
-                    )
+                    crate::undress::request_toast(
+                        &next_spec.display_name.to_uppercase(),
+                        &format!(
+                            "Head back to your Crosstown apartment — {} will meet you there for {} (+${}).",
+                            next_spec.display_name, req, next_spec.rate_usd
+                        ),
+                        5.0,
+                    );
+                } else if choice.comes_to_him() {
+                    // Same as the "bring her here" bind, right away: dropped off near Jason for the fee.
+                    st.pending_call_here = true;
                 } else {
                     let pron = if next_spec.is_male() { "him" } else { "her" };
-                    format!(
-                        "{} is waiting outside {} — go pick {pron} up.",
-                        next_spec.display_name, next_spec.pickup_area_name
-                    )
-                };
-                crate::undress::request_toast(&next_spec.display_name.to_uppercase(), &toast_msg, 5.0);
+                    crate::undress::request_toast(
+                        &next_spec.display_name.to_uppercase(),
+                        &format!(
+                            "{} is waiting outside {} — go pick {pron} up.{}",
+                            next_spec.display_name,
+                            next_spec.pickup_area_name,
+                            teleport_hint()
+                        ),
+                        5.0,
+                    );
+                }
+
                 st.phase = Phase::ApproachingPickup {
                     blip_id,
                     started_ms: now_ms,
@@ -2538,6 +3229,60 @@ pub unsafe fn pump_script_thread_locked(now_ms: u64) {
     let Some(ppos) = entity_world_pos(player) else {
         return;
     };
+
+    // 2a'. "Clear the club": the teleport to her club, as soon as the phone is put away (after a
+    //      minute at the latest, so a phone left open does not hold it for ever).
+    let phone_up = crate::rva::is_cellphone_active();
+    if phone_up {
+        st.phone_last_up_ms = now_ms;
+    }
+    if club_teleport_now(st.club_teleport_due_ms, now_ms, phone_up, st.phone_last_up_ms) {
+        st.club_teleport_due_ms = 0;
+        if st.teleport.is_none() && !matches!(st.phase, Phase::Idle) {
+            st.pending_teleport = true;
+        }
+    } else if st.club_teleport_due_ms != 0 && phone_up && now_ms >= st.club_teleport_due_ms + CLUB_TELEPORT_REMIND_MS {
+        // The phone stays up: the trip waits, and he is told why (every 15 s).
+        if now_ms.saturating_sub(st.club_reminded_ms) >= CLUB_TELEPORT_REMIND_MS {
+            st.club_reminded_ms = now_ms;
+            crate::undress::request_toast("CLUB", "Put the phone away - the trip to the club starts then.", 4.0);
+        }
+    }
+    // After a landing: the freeze is lifted again twice, and the log says whether he got away.
+    if let Some((who, at, when, done)) = st.landed {
+        let since = now_ms.saturating_sub(when);
+        if !is_ped_live(who) || who != player {
+            st.landed = None;
+        } else if done < TELEPORT_UNSTICK_MS.len() {
+            if since >= TELEPORT_UNSTICK_MS[done] {
+                unsafe { freeze_entity_locked(who, false) };
+                st.landed = Some((who, at, when, done + 1));
+            }
+        } else if since >= TELEPORT_CHECK_MS {
+            tracing::info!(
+                "intimacy/bootycall: {:.1} s after the landing Jason is {:.1} m from it (phone up: {phone_up}, in a vehicle: {})",
+                since as f32 / 1000.0,
+                ppos.dist(at),
+                ped_current_vehicle(who).is_some()
+            );
+            st.landed = None;
+        }
+    }
+    // 2b. Teleport To Partner (VISF Teleport Edition).
+    if st.pending_teleport {
+        st.pending_teleport = false;
+        if st.teleport.is_none() {
+            unsafe { begin_teleport_locked(&mut st, player, ppos, now_ms) };
+        }
+    }
+    if st.teleport.is_some() {
+        unsafe { advance_teleport_locked(&mut st, now_ms) };
+    }
+    // 2c. Bring Her Here (VISF Teleport Edition).
+    if st.pending_call_here {
+        st.pending_call_here = false;
+        unsafe { begin_call_here_locked(&mut st, player, ppos, now_ms) };
+    }
 
     // 3. Process scene transitions requested from `lib.rs`.
     if st.pending_enter_scene {
@@ -2729,14 +3474,13 @@ pub unsafe fn pump_script_thread_locked(now_ms: u64) {
             // Resolve & pre-stream the companion's exact 12-byte look descriptor on the streaming-safe
             // main-thread window (`hook_every_frame_stream` calls `RVA_LOAD_LOOK(..., 0x22)` synchronously
             // on the main thread and returns the mutated/resolved 12-byte descriptor!).
-            // Wait until the main-thread `RVA_LOAD_LOOK` completes (and up to 1.5s after if `has_look_loaded`
-            // is still transitioning) so `CreatePedDirect` NEVER hits an unloaded look on the script thread
-            // and NEVER times out waiting on a stale un-mutated look descriptor!
+            // The async spawn and outfit application both require a resolved, ready look.
             if !look_checked {
                 look_checked = true;
                 pipework_look = spec
                     .outfit_id
                     .and_then(|oid| find_model_look_by_outfit(model_idx, oid))
+                    .or_else(|| spec.look_idx.and_then(|idx| crate::rva::model_look_by_index(model_idx, idx)))
                     .or_else(|| default_model_look(model_idx, 0));
                 if let Some(l) = pipework_look {
                     if !has_look_loaded(model_idx, &l) {
@@ -2772,8 +3516,8 @@ pub unsafe fn pump_script_thread_locked(now_ms: u64) {
                     // Waiting for `hook_every_frame_stream` to finish `RVA_LOAD_LOOK(..., 0x22)` on main thread.
                     if let Some((resolved, loaded_now)) = crate::undress::take_preloaded_look(model_idx) {
                         pipework_look = Some(resolved);
+                        look_wait_start_ms = now_ms.max(1);
                         if !loaded_now {
-                            look_wait_start_ms = now_ms.max(1);
                             st.phase = Phase::StreamingModel {
                                 mode,
                                 spawn_pos,
@@ -2788,7 +3532,7 @@ pub unsafe fn pump_script_thread_locked(now_ms: u64) {
                     } else {
                         return;
                     }
-                } else if !has_look_loaded(model_idx, &l) && now_ms.saturating_sub(look_wait_start_ms) < 1500 {
+                } else if !has_look_loaded(model_idx, &l) {
                     return;
                 }
             } else {
@@ -2796,22 +3540,69 @@ pub unsafe fn pump_script_thread_locked(now_ms: u64) {
                 return;
             }
 
-            let final_spawn_pos = if mode == SpawnMode::PickupAtMandyHouse {
+            st.phase = Phase::StreamingModel {
+                mode,
+                spawn_pos,
+                blip_id: existing_blip_id,
+                started_ms,
+                look_checked,
+                pipework_look,
+                look_wait_start_ms: look_wait_start_ms.max(1),
+            };
+            let requested_pos = if mode == SpawnMode::PickupAtMandyHouse {
                 probe_floor_stand_pos(spawn_pos.x, spawn_pos.y, spawn_pos.z).unwrap_or(spawn_pos)
             } else {
                 spawn_pos
             };
-            let yaw = (-(ppos.x - final_spawn_pos.x)).atan2(ppos.y - final_spawn_pos.y);
-            let Some(mandy) = (unsafe { spawn_world_ped_stock_locked(model_idx, final_spawn_pos, yaw, pipework_look) }) else {
-                tracing::warn!("intimacy/bootycall: spawn_world_ped_stock_locked failed (model_idx={model_idx})");
-                unsafe { cleanup_all_locked(&mut st, false, "ped spawn failed") };
+            let Some(look) = pipework_look else { return };
+            if !has_look_loaded(model_idx, &look) { return }
+            if st.pending_spawn.is_none() {
+                let yaw = (-(ppos.x - requested_pos.x)).atan2(ppos.y - requested_pos.y);
+                let Some(ticket) = crate::club_dancers::GuestSpawnTicket::submit(spec.model_key, requested_pos, yaw) else {
+                    tracing::warn!("intimacy/bootycall: ViceHook async spawn unavailable for '{}'", spec.display_name);
+                    crate::undress::request_toast("VISF+", "Companion couldn't arrive. ViceHook spawn is unavailable.", 4.5);
+                    unsafe { cleanup_all_locked(&mut st, false, "async spawn unavailable") };
+                    return;
+                };
+                st.pending_spawn = Some(CompanionSpawn { ticket, dressed_at: None });
                 return;
+            }
+
+            let Some(pending) = st.pending_spawn.as_mut() else { return };
+            let (mandy, mandy_handle) = match unsafe { pending.ticket.resolve_ped_locked(spec.model_key) } {
+                None => return,
+                Some(Ok(ped)) => ped,
+                Some(Err(reason)) => {
+                    tracing::warn!("intimacy/bootycall: async spawn failed for '{}': {reason}", spec.display_name);
+                    crate::undress::request_toast("VISF+", "Companion couldn't arrive. Try booking again.", 4.5);
+                    unsafe { cleanup_all_locked(&mut st, false, reason) };
+                    return;
+                }
             };
-            let Some(mandy_handle) = entity_handle(mandy) else {
-                tracing::warn!("intimacy/bootycall: spawned '{}' @ {mandy:#x} missing entity handle", spec.display_name);
-                unsafe { cleanup_all_locked(&mut st, false, "spawned ped missing handle") };
+            if is_ped_dead_or_dying(mandy) {
+                unsafe { cleanup_all_locked(&mut st, false, "spawned companion is dead") };
                 return;
-            };
+            }
+            if let Some(dressed_at) = pending.dressed_at {
+                if now_ms.saturating_sub(dressed_at) < COMPANION_INIT_DELAY_MS
+                    || crate::rva::entity_skeleton(mandy).is_none()
+                {
+                    return;
+                }
+            } else {
+                crate::lucia_look::leave_alone(mandy);
+                tracing::info!("intimacy[spawn]: dressing main companion '{}' (handle={mandy_handle:#x})", spec.display_name);
+                if !unsafe { crate::rva::dress_spawned_ped_locked(mandy, &look) } {
+                    crate::undress::request_toast("VISF+", "Companion couldn't arrive. The game rejected the outfit.", 4.5);
+                    unsafe { cleanup_all_locked(&mut st, false, "spawned companion outfit rejected") };
+                    return;
+                }
+                pending.dressed_at = Some(now_ms);
+                return;
+            }
+            let Some(pending) = st.pending_spawn.take() else { return };
+            pending.ticket.claim();
+            let final_spawn_pos = entity_world_pos(mandy).unwrap_or(requested_pos);
 
             let named_ok = if spec.prompt_name_hash != 0 {
                 unsafe { set_ped_prompt_name_hash_locked(mandy, spec.prompt_name_hash) }
@@ -2825,6 +3616,15 @@ pub unsafe fn pump_script_thread_locked(now_ms: u64) {
                 crate::undress::register_ped_nude_profile(mandy, spec.nude_profile);
                 crate::undress::request_preload_mandy_files(mandy);
             }
+            // The character swap of `undress-wardrobe` leaves a ped of ours alone (a booked Lucia
+            // is no "Lucia in the wrong body" when she is turned into another girl).
+            crate::lucia_look::leave_alone(mandy);
+            // A booked Lucia gets the hair, tattoos and clothes of the player's story.
+            if spec.model_key == crate::rva::LUCIA_MODEL_KEY {
+                crate::lucia_look::request_story_for(mandy, crate::now_ms());
+            }
+            // VISF+ 3.1.3: the clothes and tattoos chosen for her in an earlier scene.
+            crate::clothes_cycle::on_woman_appears(mandy, spec.display_name, crate::now_ms());
             crate::undress::log_worn_summary("companion spawn", mandy);
             let (rel_before, rel_after, block_ok) = unsafe { configure_companion_ped_locked(mandy, true) };
 
@@ -2862,8 +3662,10 @@ pub unsafe fn pump_script_thread_locked(now_ms: u64) {
                         crate::undress::request_toast(
                             &spec.display_name.to_uppercase(),
                             &format!(
-                                "{} is waiting outside {} — go pick {obj_pron} up.",
-                                spec.display_name, spec.pickup_area_name
+                                "{} is waiting outside {} — go pick {obj_pron} up.{}",
+                                spec.display_name,
+                                spec.pickup_area_name,
+                                teleport_hint()
                             ),
                             5.0,
                         );
@@ -2893,7 +3695,10 @@ pub unsafe fn pump_script_thread_locked(now_ms: u64) {
                         ppos.dist(spawn_pos),
                     );
                     let subj_pron = if spec.is_male() { "he's" } else { "she's" };
-                    let arrival_msg = if spec.is_paying_client {
+                    let arrival_msg = if std::mem::take(&mut st.call_here_fee_pending) {
+                        let paid = unsafe { charge_call_here_fee_locked(&mut st, now_ms) };
+                        call_here_arrival_text(spec.display_name, paid)
+                    } else if spec.is_paying_client {
                         let req = spec
                             .client_request_kind
                             .map_or("VIP Incall", |k| k.short_label());
@@ -3100,7 +3905,9 @@ pub unsafe fn pump_script_thread_locked(now_ms: u64) {
             // Multi-floor & high-rise elevator catch-up: when the player enters a multi-floor
             // apartment/hotel/penthouse interior on foot and the companion is stranded downstairs
             // or outside for >= 4s, bring them cleanly to the floor's verified entrance doorway/foyer.
-            if jason_veh.is_none() && !scene_active && !apt_activity_busy && at_safehouse && !is_near_key_lento_crib(ppos) {
+            // VISF+ 3.0.2: while she dances on a pole she stays there (no catch-up, no flee recovery).
+            let partner_on_pole = crate::pole_npc::partner_dancing() == Some(mandy);
+            if jason_veh.is_none() && !scene_active && !apt_activity_busy && !partner_on_pole && at_safehouse && !is_near_key_lento_crib(ppos) {
                 let player_int = get_interior_at_coords(ppos);
                 if player_int > 0 {
                     let mandy_int = get_interior_at_coords(mpos);
@@ -3156,7 +3963,7 @@ pub unsafe fn pump_script_thread_locked(now_ms: u64) {
             // Anti-flee recovery guard (defense-in-depth behind `REL_PLAYER_ALLY` + `BlockNonTemporaryEvents`):
             // if anything ever causes a companion to bolt away from the player (even if the player chases
             // them), cancel stray tasks and re-apply native companion setup + `CPedGroup`.
-            if jason_veh.is_none() && mandy_veh.is_none() && !scene_active && !apt_activity_busy {
+            if jason_veh.is_none() && mandy_veh.is_none() && !scene_active && !apt_activity_busy && !partner_on_pole {
                 if st.flee_sample_ms == 0 {
                     st.flee_sample_ms = now_ms.max(1);
                     st.flee_sample_ppos = ppos;
@@ -3248,11 +4055,14 @@ pub unsafe fn pump_script_thread_locked(now_ms: u64) {
                 scene_active,
             );
             let can_scan_context = !phone_open
+                && !crate::extra_girl::pairs::editing()
+                && !crate::prompt::pair_prompt_visible()
                 && !modal_open
                 && !scene_active
                 && !apt_pole_or_lap_prompts
                 && ((jason_veh.is_some() && jason_veh == mandy_veh)
-                    || (jason_veh.is_none() && mandy_veh.is_none() && dist <= CRIB_PROMPT_DIST_M));
+                    || (jason_veh.is_none() && mandy_veh.is_none() && dist <= CRIB_PROMPT_DIST_M)
+                    || (partner_on_pole && jason_veh.is_none() && dist <= crate::pole_npc::PARTNER_STOP_PROMPT_M));
 
             if can_scan_context {
                 let kb = crate::keybinds::current();
@@ -3269,10 +4079,52 @@ pub unsafe fn pump_script_thread_locked(now_ms: u64) {
                         kb.get_pad(crate::keybinds::PadAction::SendHome),
                     )
                 };
-                let s_dismiss_lbl = format!("Send {} Home", spec.display_name);
-                let on_foot_near = jason_veh.is_none() && mandy_veh.is_none() && dist <= CRIB_PROMPT_DIST_M;
+                let guarded = crate::extra_girl::came_along() > 0 && !crate::is_kbm_input_active();
+                let secondary_bind = if guarded { kb.group_dismiss() } else { secondary_bind };
+                let suffix = if guarded { " (hold)" } else { "" };
+                let s_dismiss_lbl = format!("Send {} Home{suffix}", spec.display_name);
+                let dismiss_near = jason_veh.is_none() && mandy_veh.is_none()
+                    && dist <= SEND_HOME_PROMPT_DIST_M && crate::rva::same_room(ppos, mpos);
                 let player_yaw = crate::rva::entity_yaw(player);
-                if let Some((prim, sec)) = crate::furniture::scan_context_targets(
+                // VISF+ 3.0.2: at a stripper pole Jason's date dances on it ("Pole Dance: <name>",
+                // while she dances "Stop <name>'s Pole Dance"). A woman you play dances on it
+                // herself (escort's own pole prompts): then no "Use ... with" prompt may share her keys.
+                let pole_prompt = crate::pole_npc::partner_prompt(
+                    player,
+                    mandy,
+                    spec.display_name,
+                    ppos,
+                    mpos,
+                    jason_veh.is_none() && mandy_veh.is_none(),
+                    now_ms,
+                );
+                let player_dances = crate::escort::player_pole().is_some();
+                let player_at_pole = pole_prompt.is_none() && (player_dances || crate::escort::is_near_pole());
+                if let Some(lbl) = pole_prompt {
+                    crate::furniture::clear_active_target();
+                    CRIB_PROMPTS_VISIBLE.store(false, Ordering::Release);
+                    DISMISS_PROMPT_VISIBLE.store(dismiss_near, Ordering::Release);
+                    FURNITURE_PROMPT_VISIBLE.store(true, Ordering::Release);
+                    let dismiss_arg = dismiss_near.then_some((s_dismiss_lbl.as_str(), secondary_bind));
+                    crate::prompt::set_furniture_prompts(Some(&lbl), None, false, dismiss_arg);
+                } else if player_at_pole {
+                    crate::furniture::clear_active_target();
+                    CRIB_PROMPTS_VISIBLE.store(false, Ordering::Release);
+                    FURNITURE_PROMPT_VISIBLE.store(false, Ordering::Release);
+                    if player_dances {
+                        // Her pole prompts use X (strip) too: "Send ... Home" waits until she stops.
+                        DISMISS_PROMPT_VISIBLE.store(false, Ordering::Release);
+                        crate::prompt::hide_all();
+                    } else {
+                        DISMISS_PROMPT_VISIBLE.store(dismiss_near, Ordering::Release);
+                        crate::prompt::set_prompts_with_binds(
+                            None,
+                            primary_bind,
+                            dismiss_near.then_some(s_dismiss_lbl.as_str()),
+                            secondary_bind,
+                        );
+                    }
+                } else if let Some((prim, sec)) = crate::furniture::scan_context_targets(
                     player,
                     mandy,
                     ppos,
@@ -3283,7 +4135,7 @@ pub unsafe fn pump_script_thread_locked(now_ms: u64) {
                     mandy_veh,
                     now_ms,
                 ) {
-                    let show_dismiss = on_foot_near && !prim.kind.is_car();
+                    let show_dismiss = dismiss_near && !prim.kind.is_car();
                     CRIB_PROMPTS_VISIBLE.store(false, Ordering::Release);
                     DISMISS_PROMPT_VISIBLE.store(show_dismiss, Ordering::Release);
                     FURNITURE_PROMPT_VISIBLE.store(true, Ordering::Release);
@@ -3294,7 +4146,7 @@ pub unsafe fn pump_script_thread_locked(now_ms: u64) {
                 } else if show_base_crib_prompts {
                     FURNITURE_PROMPT_VISIBLE.store(false, Ordering::Release);
                     CRIB_PROMPTS_VISIBLE.store(true, Ordering::Release);
-                    DISMISS_PROMPT_VISIBLE.store(true, Ordering::Release);
+                    DISMISS_PROMPT_VISIBLE.store(dismiss_near, Ordering::Release);
                     let p_lbl = if spec.is_paying_client {
                         format!("Entertain {} (Dance / VIP)", spec.display_name)
                     } else {
@@ -3303,12 +4155,10 @@ pub unsafe fn pump_script_thread_locked(now_ms: u64) {
                     crate::prompt::set_prompts_with_binds(
                         Some(&p_lbl),
                         primary_bind,
-                        Some(&s_dismiss_lbl),
+                        dismiss_near.then_some(s_dismiss_lbl.as_str()),
                         secondary_bind,
                     );
-                } else if on_foot_near {
-                    // Outdoors (or after finishing a truck-bed / car / wall scene) — always keep
-                    // native "Send <Name> Home" available so the player can dismiss their date anywhere!
+                } else if dismiss_near {
                     FURNITURE_PROMPT_VISIBLE.store(false, Ordering::Release);
                     CRIB_PROMPTS_VISIBLE.store(false, Ordering::Release);
                     DISMISS_PROMPT_VISIBLE.store(true, Ordering::Release);
@@ -3322,18 +4172,15 @@ pub unsafe fn pump_script_thread_locked(now_ms: u64) {
                     CRIB_PROMPTS_VISIBLE.store(false, Ordering::Release);
                     DISMISS_PROMPT_VISIBLE.store(false, Ordering::Release);
                     FURNITURE_PROMPT_VISIBLE.store(false, Ordering::Release);
-                    if !crate::fappages::wants_book_prompt() {
-                        crate::prompt::hide_all();
-                    }
+                    crate::prompt::hide_all();
                 }
             } else {
                 CRIB_PROMPTS_VISIBLE.store(false, Ordering::Release);
                 DISMISS_PROMPT_VISIBLE.store(false, Ordering::Release);
                 FURNITURE_PROMPT_VISIBLE.store(false, Ordering::Release);
                 crate::furniture::clear_active_target();
-                if !crate::fappages::wants_book_prompt() {
-                    crate::prompt::hide_all();
-                }
+                crate::pole_npc::clear_prompt();
+                crate::prompt::hide_all();
             }
 
             st.phase = Phase::Following {
@@ -3534,9 +4381,16 @@ fn start_dismissal_locked(
         }
     };
     let mut paid_usd: i64 = 0;
-    if !spec.is_paying_client && spec.rate_usd > 0 && !st.paid {
+    // With extra girls the whole booking costs the package price instead of her own rate.
+    let girls_came = crate::extra_girl::came_along();
+    // A cleared club has its own price, whoever came.
+    // (A paying client pays Lucia, not the other way round.)
+    let price_usd = if spec.is_paying_client { 0 } else { booking_price(spec.rate_usd, girls_came, crate::club_clear::active()) };
+    // She goes home: the club is no longer kept empty (she and the dancers walk off unharmed).
+    crate::club_clear::end("she was sent home");
+    if price_usd > 0 && !st.paid {
         st.paid = true;
-        if let Some(res) = unsafe { crate::rva::remove_player_cash_locked(spec.rate_usd) } {
+        if let Some(res) = unsafe { crate::rva::remove_player_cash_locked(price_usd) } {
             let tx_accepted = res.deducted_usd > 0
                 && ((res.op_id != 0 && res.op_id != u32::MAX) || res.after_immediate.sp_96f2 < res.before.sp_96f2);
             if tx_accepted {
@@ -3562,7 +4416,14 @@ fn start_dismissal_locked(
 
     let subj_pron = if spec.is_male() { "he's" } else { "she's" };
     let obj_pron = if spec.is_male() { "him" } else { "her" };
-    let toast_body = if spec.is_paying_client {
+    let toast_body = if paid_usd > 0 && girls_came > 0 {
+        format!(
+            "Paid {} and her {} ${} — they're heading home. Hit {obj_pron} up again anytime.",
+            spec.display_name,
+            if girls_came == 1 { "girl" } else { "girls" },
+            paid_usd
+        )
+    } else if spec.is_paying_client {
         if st.client_paid_base {
             format!(
                 "{} headed out happy — open Fappages anytime to take another client.",
@@ -3601,6 +4462,153 @@ fn start_dismissal_locked(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn call_here_candidates_start_behind_jason_on_the_far_ring() {
+        let p = Vec3::new(10.0, 20.0, 5.0);
+        // Yaw 0 = facing +Y, so "behind" is -Y.
+        let c = call_here_candidates(p, 0.0);
+        assert_eq!(c.len(), 36);
+        assert!((c[0].x - 10.0).abs() < 1e-3 && (c[0].y - (20.0 - 18.0)).abs() < 1e-3, "{:?}", c[0]);
+        for (i, cand) in c.iter().enumerate() {
+            let ring = CALL_HERE_RINGS_M[i / 9];
+            assert!((cand.dist_2d(p) - ring).abs() < 1e-3);
+            assert_eq!(cand.z, p.z);
+        }
+        // The first three candidates of every ring are behind him (never in front).
+        for ring in 0..4 {
+            for k in 0..3 {
+                assert!(c[ring * 9 + k].y < p.y, "candidate {k} of ring {ring} is in front");
+            }
+        }
+        // Facing -X (yaw = +90 deg): behind is +X.
+        let c = call_here_candidates(p, std::f32::consts::FRAC_PI_2);
+        assert!((c[0].x - (10.0 + 18.0)).abs() < 1e-3 && (c[0].y - 20.0).abs() < 1e-3, "{:?}", c[0]);
+    }
+
+    #[test]
+    fn chat_reply_decides_how_they_meet() {
+        use crate::phone::MeetChoice;
+        for auto in [SpawnMode::WalkUpAtJasonsCrib, SpawnMode::PickupAtMandyHouse] {
+            assert_eq!(meet_mode(MeetChoice::Auto, auto), auto);
+            assert_eq!(meet_mode(MeetChoice::ComeToMe, auto), auto);
+            assert_eq!(meet_mode(MeetChoice::PickUp, auto), SpawnMode::PickupAtMandyHouse, "pick up even at Jason's place");
+            assert_eq!(meet_mode(MeetChoice::ClearClub, auto), SpawnMode::PickupAtMandyHouse, "the club: she waits there");
+            assert_eq!(meet_mode(MeetChoice::ComeWithTwin, auto), auto, "with her twin she comes like 'come to me'");
+        }
+        // A fresh state wants no twin.
+        assert!(!BootycallState::new().twin_wanted);
+    }
+
+    #[test]
+    fn call_here_fee_and_hud_partner_state() {
+        assert_eq!(CALL_HERE_FEE_USD, 150);
+        assert!(can_afford_call_here(Some(150)));
+        assert!(can_afford_call_here(Some(9_999)));
+        assert!(!can_afford_call_here(Some(149)));
+        assert!(can_afford_call_here(None), "an unreadable wallet does not block the call");
+        assert!(call_here_arrival_text("Zaria", 150).contains("-$150"));
+        assert!(!call_here_arrival_text("Zaria", 0).contains('$'));
+
+        let spec = CompanionSpec::mandy();
+        assert_eq!(partner_hud_for(&Phase::Idle, &spec), None);
+        assert_eq!(
+            partner_hud_for(&Phase::ApproachingPickup { blip_id: 1, started_ms: 0 }, &spec),
+            Some(PartnerHud::Waiting { name: "Mandy", area: spec.pickup_area_name, pos: spec.pickup_pos })
+        );
+        let streaming = |mode| Phase::StreamingModel {
+            mode,
+            spawn_pos: JASON_CRIB_STAIRS_FOOT,
+            blip_id: 0,
+            started_ms: 0,
+            look_checked: false,
+            pipework_look: None,
+            look_wait_start_ms: 0,
+        };
+        assert_eq!(partner_hud_for(&streaming(SpawnMode::WalkUpAtJasonsCrib), &spec), Some(PartnerHud::Coming { name: "Mandy" }));
+        assert!(matches!(
+            partner_hud_for(&streaming(SpawnMode::PickupAtMandyHouse), &spec),
+            Some(PartnerHud::Waiting { .. })
+        ));
+        let following = Phase::Following {
+            mandy: 1,
+            mandy_handle: 1,
+            blip_id: 0,
+            crib_blip_id: 0,
+            group: None,
+            last_blip_ms: 0,
+            last_log_ms: 0,
+        };
+        assert_eq!(partner_hud_for(&following, &spec), Some(PartnerHud::Following { name: "Mandy", ped: 1 }));
+    }
+
+    #[test]
+    fn teleport_candidates_start_on_approach_side_at_standoff() {
+        let target = Vec3::new(100.0, 200.0, 5.0);
+        let from = Vec3::new(100.0, 0.0, 5.0); // Jason came from the south
+        let c = teleport_candidates(target, from);
+        assert!((c[0].x - 100.0).abs() < 1e-3);
+        assert!((c[0].y - (200.0 - TELEPORT_STANDOFF_M)).abs() < 1e-3);
+        for p in c {
+            assert!((p.dist_2d(target) - TELEPORT_STANDOFF_M).abs() < 1e-3);
+            assert_eq!(p.z, target.z);
+        }
+        // Last candidate is the opposite side.
+        assert!((c[7].y - (200.0 + TELEPORT_STANDOFF_M)).abs() < 1e-3);
+        // Degenerate "from == target" never yields NaN.
+        for p in teleport_candidates(target, target) {
+            assert!(p.x.is_finite() && p.y.is_finite());
+        }
+    }
+
+    #[test]
+    fn yaw_facing_matches_entity_yaw_convention() {
+        let o = Vec3::new(0.0, 0.0, 0.0);
+        assert!(yaw_facing(o, Vec3::new(0.0, 5.0, 0.0)).abs() < 1e-5); // +Y forward at yaw 0
+        assert!((yaw_facing(o, Vec3::new(-5.0, 0.0, 0.0)) - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
+    }
+
+    #[test]
+    fn teleport_target_only_for_waiting_partners() {
+        let p = MANDY_HOUSE_PICKUP_POS;
+        assert_eq!(teleport_target_for(&Phase::Idle, p), TeleportTarget::NothingBooked);
+        assert_eq!(
+            teleport_target_for(&Phase::ApproachingPickup { blip_id: 1, started_ms: 0 }, p),
+            TeleportTarget::Pickup(p)
+        );
+        assert_eq!(
+            teleport_target_for(
+                &Phase::PickupWait { mandy: 0x1234, mandy_handle: 1, blip_id: 1, started_ms: 0, last_blip_ms: 0 },
+                p
+            ),
+            TeleportTarget::Ped(0x1234, p)
+        );
+        assert_eq!(
+            teleport_target_for(
+                &Phase::Following {
+                    mandy: 1,
+                    mandy_handle: 1,
+                    blip_id: 0,
+                    crib_blip_id: 0,
+                    group: None,
+                    last_blip_ms: 0,
+                    last_log_ms: 0
+                },
+                p
+            ),
+            TeleportTarget::AlreadyTogether
+        );
+        let walk_up = Phase::StreamingModel {
+            mode: SpawnMode::WalkUpAtJasonsCrib,
+            spawn_pos: JASON_CRIB_STAIRS_FOOT,
+            blip_id: 0,
+            started_ms: 0,
+            look_checked: false,
+            pipework_look: None,
+            look_wait_start_ms: 0,
+        };
+        assert_eq!(teleport_target_for(&walk_up, p), TeleportTarget::AlreadyTogether);
+    }
 
     #[test]
     fn recruited_history_tracks_orig_rel_and_dedups_with_cap() {
@@ -3769,7 +4777,7 @@ mod tests {
         for (idx, ad) in crate::fappages::FAPPAGES_ADS.iter().enumerate() {
             let spec = ad.to_companion_spec(idx);
             assert_eq!(spec.rate_usd, ad.rate_usd);
-            assert!(spec.rate_usd >= 150, "ad {} missing rate_usd", ad.display_name);
+            assert!(spec.rate_usd >= 150 || idx == crate::fappages::LUCIA_AD_IDX, "ad {} missing rate_usd", ad.display_name);
         }
     }
 
@@ -3860,5 +4868,67 @@ mod tests {
         assert_eq!(cached_player_group(), Some(gid));
         remember_player_group(GroupId16::default());
         assert_eq!(cached_player_group(), Some(gid));
+    }
+}
+
+#[cfg(test)]
+mod extra_girl_tests {
+    use super::*;
+
+    #[test]
+    fn a_cleared_club_costs_its_own_price_and_the_teleport_waits_for_the_phone() {
+        // 5000 for the club, whoever came; without the club her rate or the package.
+        assert_eq!(booking_price(200, 0, true), crate::club_clear::CLUB_USD);
+        assert_eq!(booking_price(200, 4, true), 5_000);
+        assert_eq!(booking_price(200, 0, false), 200);
+        assert_eq!(booking_price(200, 2, false), crate::extra_girl::PACKAGE_USD);
+        // The teleport: nothing waiting; not before its time; not while the phone is open...
+        assert!(!club_teleport_now(0, 99_999, false, 0));
+        assert!(!club_teleport_now(10_000, 9_999, false, 0));
+        assert!(club_teleport_now(10_000, 10_000, false, 0));
+        assert!(!club_teleport_now(10_000, 30_000, true, 30_000));
+        // Never in the moment the phone is put away: it has to be away for a moment first.
+        assert!(!club_teleport_now(10_000, 30_000, false, 30_000), "stowed this very frame");
+        assert!(!club_teleport_now(10_000, 30_000 + CLUB_TELEPORT_PHONE_REST_MS - 1, false, 30_000));
+        assert!(club_teleport_now(10_000, 30_000 + CLUB_TELEPORT_PHONE_REST_MS, false, 30_000));
+        // And never with the phone up, however long it stays up.
+        assert!(!club_teleport_now(10_000, 10_000 + 3_600_000, true, 10_000 + 3_600_000));
+        assert!(CLUB_TELEPORT_PHONE_REST_MS >= 1_000 && TELEPORT_UNSTICK_MS.windows(2).all(|w| w[0] < w[1]));
+        assert!(TELEPORT_CHECK_MS > TELEPORT_UNSTICK_MS[TELEPORT_UNSTICK_MS.len() - 1]);
+        assert_eq!(BootycallState::new().club_teleport_due_ms, 0);
+        assert!(BootycallState::new().landed.is_none());
+    }
+
+    #[test]
+    fn the_extra_girl_follows_the_partners_state() {
+        let (ped, h) = (0x1000usize, 7u32);
+        assert_eq!(main_for_extra_of(&Phase::Idle), MainForExtra::None);
+        assert_eq!(main_for_extra_of(&Phase::ApproachingPickup { blip_id: 1, started_ms: 0 }), MainForExtra::None);
+        assert_eq!(
+            main_for_extra_of(&Phase::PickupWait { mandy: ped, mandy_handle: h, blip_id: 0, started_ms: 0, last_blip_ms: 0 }),
+            MainForExtra::Waiting(ped)
+        );
+        assert_eq!(
+            main_for_extra_of(&Phase::Following { mandy: ped, mandy_handle: h, blip_id: 0, crib_blip_id: 0, group: None, last_blip_ms: 0, last_log_ms: 0 }),
+            MainForExtra::Following(ped)
+        );
+        assert_eq!(
+            main_for_extra_of(&Phase::InScene { mandy: ped, mandy_handle: h, blip_id: 0, crib_blip_id: 0, group: None }),
+            MainForExtra::InScene(ped)
+        );
+        assert_eq!(
+            main_for_extra_of(&Phase::Dismissing {
+                mandy: ped,
+                mandy_handle: h,
+                started_ms: 0,
+                nav_target: None,
+                despawn_at_target: false,
+                wandering: false,
+                last_task_ms: 0
+            }),
+            MainForExtra::Leaving
+        );
+        // A fresh state wants no extra girl.
+        assert!(!BootycallState::new().extra_wanted);
     }
 }

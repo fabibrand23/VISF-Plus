@@ -1,0 +1,26 @@
+# Positions of the pack "Skyrim V2": 15 more Skyrim SexLab stages, chosen with
+# `skyrim-port novel` as the ones that look most different from every position there was
+# (all packs including Skyrim V1; each is at least 21 degrees of mean pose difference away).
+# Format and sources as in skyrim_v1.txt.
+
+pack skyrim_v2 | Skyrim V2 (%N Positions) | bed
+
+dir billyy  = SLAL_Billyy_Animations v10.0 SE (For Automated SLSB Conversions Users)/SLAL_Billyy_Human/meshes/actors/character/animations/Billyy_Human
+dir leito   = SLAL_AnimationsByLeito_v1.6_Fixed_SSE/SLAL_AnimationsByLeito_v1.6/01-NonCreature/meshes/actors/character/animations/AnimationsByLeito
+dir nibbles = SLAL NibblesAnims 5.82 SE ESL/Humans/Meshes/actors/character/animations/NibblesAnims_Human
+
+01_foreplay_laying_handjob       | Laying Handjob (Foreplay)          | billyy  | B_HJ3Lay              | 3 | 0
+02_foreplay_facesit_cunnilingus  | Facesit Cunnilingus (Foreplay)     | billyy  | B_FacesitCunn         | 3 | 0
+03_sixty_nine_male_top           | 69 Male Top (Oral)                 | billyy  | B_Lay693MT            | 3 | 12
+04_standing_blowjob              | Standing Blowjob                   | billyy  | B_StandBJ             | 3 | -20
+05_laying_titfuck                | Laying Titfuck                     | billyy  | B_LayTitF             | 3 | -14
+06_spooning_anal                 | Spooning Anal                      | billyy  | B_SpoonA              | 3 | 30
+07_spooning_facing               | Spooning Facing                    | billyy  | Billyy_SpooningFacing | 3 | 0
+08_crab_under                    | Crab Under                         | billyy  | B_CrabUnder           | 3 | 4
+09_cowgirl_squatting             | Cowgirl Squatting                  | billyy  | B_CG2Squatt2          | 3 | 4
+10_cowgirl_upthrust              | Cowgirl Upthrust                   | billyy  | B_CGDogUp             | 3 | 4
+11_squatting                     | Squatting                          | billyy  | B_Squat               | 3 | 0
+12_missionary_hanging            | Missionary Hanging                 | billyy  | B_MissHang            | 3 | -6
+13_standing_behind_close         | Standing Behind Close              | billyy  | B_BehMeme             | 3 | 14
+14_nibbles_screw                 | Screw (Nibbles)                    | nibbles | Screw                 | 3 | 14
+15_nibbles_reverse_cowgirl       | Reverse Cowgirl (Nibbles)          | nibbles | reversecowgirl2       | 3 | 4

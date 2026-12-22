@@ -521,7 +521,7 @@ pub fn tick_frame(foreground: bool, game_paused: bool, scene_active: bool) {
         if is_ped_dead_or_dying(ped) || ped_current_vehicle(ped).is_some() {
             return;
         }
-        if !is_ped_female_human(ped) || is_lucia_ped(ped) || is_mandy_ped(ped) {
+        if crate::extra_girl::pairs::busy(ped) || !is_ped_female_human(ped) || is_lucia_ped(ped) || is_mandy_ped(ped) {
             return;
         }
         let Some(handle) = entity_handle(ped) else { return };

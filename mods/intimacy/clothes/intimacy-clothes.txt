@@ -1,0 +1,582 @@
+// VISF+ - clothes and tattoos for the clothes buttons in a scene
+// ==================================================================
+// Keys in a scene:      5 = top   6 = bottom   Y = shoes   Z = tattoos
+// Controller:            RB+Y = top   RB+A = bottom   RB+X = shoes   RB+B = tattoos
+// Press once = a random piece, none twice before every piece had its turn.
+// Press twice quickly = back: the last pieces, then her own, then off.
+// Delete a piece: Delete or RB+LT, press twice. Deleted lines are kept in intimacy-clothes-deleted.txt.
+//
+// This list: latex, leather, vinyl, lingerie and stripper outfits, one piece of each kind,
+// in black where it exists. At the end of each category: pieces worn by NPC women.
+// Hide a piece: put // in front of it. Save the file; the next key press reads it again.
+//
+// How a line is built:   Name in the HUD = PIECE     // comment
+//   0E1A2B3C                 a piece from the game's shops (the ID only)
+//   0E1A2B3C:44E21C90        a piece only NPCs wear (ID:variant)
+//   girl:Name                everything this Fappages woman wears in this category
+//   PIECE + PIECE            several at once, e.g. fishnet tights and a thong
+//
+// More pieces: intimacy-clothes-catalog.txt  (all names and IDs; copy a line)
+//              intimacy-clothes-seen.txt     (what the women of your scenes wore, with tattoos)
+//
+// "NPC, colour unknown": the game names no colour for these pieces. Other colours of the same kind
+// are in the catalog as style 2, style 3, ...
+
+
+[Tops]        # tops, bras, corsets, bodysuits, dresses
+Blue Stripper                  = girl:Tattooed Blonde Bitch in Blue   // the blue stripper of the Delights club
+
+// --- Leather, vinyl, latex look
+Leather Zip Bustier            = 54B89827           // Zip Cropped Bustier (Black Leather)
+Biker Jacket                   = 8F23675E           // Classic Biker Jacket (Black)
+Biker Jacket, Distressed       = 315C9C28           // Andy's Biker Jacket (Black Distressed Leather)
+Oil Slick Halter Top           = 3FD9A92B           // Deep Halterneck Top (Black Oil Slick)
+Oil Slick Bandeau              = B6420735           // Thin Stretch Bandeau (Black Oil Slick)
+Leather Mini Dress             = 6DF76A12           // Strapless Mini Dress (Black Leather)
+Leather Bodycon Dress          = C6C8095C           // Strappy Bodycon Dress (Black Leather)
+Oil Slick Mini Dress           = 2C868A97           // Backless Halterneck Mini Dress (Black Oil Slick)
+Leather Jumpsuit               = E6AEEE84           // Leather Strapless Fitted Jumpsuit (Black)
+Snakeskin Jumpsuit             = 7ABA16D0           // Strapless Fitted Jumpsuit (Anthracite Snakeskin)
+Studded Bustier                = 6D81D15D           // Studded Denim Bustier (Medium Faded Black)
+
+// --- Corsets, lace, lingerie
+Lace Corset                    = 45A54E86           // Boned Corset (Black Lace)
+Lace Balcony Bra               = 9F022EE9           // Balcony Bra (Black Lace)
+Sequin Bustier                 = 6D3B06AC           // Paneled Bustier (Black Sequin)
+Satin & Lace Cami              = 6B7CC48A           // Satin & Lace Strip Cami (Black)
+Satin Halter Bra               = 2E253F6E           // Cross Front Halter Bra Top (Black Satin)
+Layered Bralette               = CE4F518F           // Layered Bralette (Black)
+Lace Shrug                     = 5555E524           // Long Sleeve Shrug (Black Lace)
+Crochet Shrug                  = 2EE664F4           // Tie Front Shrug (Black Crochet)
+
+// --- Fishnet, mesh, bodysuits
+Net Top                        = 6ACD0B77           // Net Sleeveless (Black)
+Mesh Long Sleeve               = 0FC8E536           // Mesh Long Sleeve Top (Black)
+Studded Mesh Bodysuit          = E4B4EABB           // Mesh Plunge Bodysuit (Black Studded)
+Rhinestone Bodysuit            = CD456C21           // Lightning Strike Bodysuit (Black & Silver Rhinestone)
+Cutout Bodysuit                = D8E3DAB8           // Double Cutout Bodysuit (Tiger Print)
+Plunge Swimsuit                = E8C0F3AF           // Cross Strap Plunge Swimsuit (Black Glitter)
+Cutout Swimsuit                = ACEE29F6           // Side & Plunge Cutout Swimsuit (Black Glitter)
+
+// --- Bikini and micro tops
+Velvet Ring Bikini             = F0B04300           // Ring-Linked Bikini (Black Velvet)
+Velvet Stacha Bikini           = F2A9DC15           // Stacha Bikini Top (Black & White Velvet)
+Micro Bikini                   = 4FD5CABD           // Square Micro Bikini Top (Ivory Glitter)
+Clasped Bikini                 = 36F8C249           // Underwire Clasped Bikini Top (Blood Red)
+Hoop Bandeau                   = E7055EB5           // Hoop Bandeau (Black)
+Sequin Zip Bustier             = A757C504           // Clasped Cropped Bustier (Silver Sequin)
+Backless Halter Top            = 84807AF7           // Backless Halterneck Top (Black)
+
+// --- Dresses
+Lace Cutout Dress              = A548C7C2           // Front Cutouts Mini Dress (Black Lace)
+Rhinestone Slit Dress          = CA9C200B           // Single Slit Mini Dress (Black Rhinestone)
+Strappy Maxi Dress             = 07E3474A           // Cutout Strappy Maxi Dress (Black)
+Peep Hole Dress                = 0C6E1C09           // Peep Hole Halter Mini Dress (Magenta Satin)
+Crochet Slit Dress             = 2BCCC7B5           // Scoop Neck Side Slit Dress (Black Crochet)
+
+// --- Worn only by NPCs (NPC, colour unknown)
+Bondage Bra                    = 28BDAC51:44E21C90  // Bondage Bra 1 (style 1)
+Corset 1                       = 6548872C:44E21C90  // Corset Bodice 1 (style 1)
+Corset 2                       = 6B2DE51A:44E21C90  // Corset Bodice 2 (style 2)
+Bustier 2                      = 26489369:44E21C90  // Bustier Bodice 2 (style 1)
+Bustier 4                      = 510F7F8B:44E21C90  // Bustier Bodice 4 (style 1)
+Bustier 7                      = DC09C639:44E21C90  // Bustier Bodice 7 (style 1)
+Lingerie Bodysuit              = 64B7A79C:44E21C90  // Bodysuit Lingerie 1 (style 1)
+Teddy 3                        = 6EFE0418:44E21C90  // Teddy Lingerie 3
+Teddy 4                        = 511A95A6:44E21C90  // Teddy Lingerie 4
+Stripper Triangle Bra          = 6BFA5D83:44E21C90  // Triangle Bra 2 (style 3)
+Stripper Strapless Bra         = D14C7119:3A6B3B19  // Strapless Bra 1 (style 3)
+Stripper Net Top               = 50E27A8B:44E21C90  // Tights Base Layer Top 3 (style 1)
+
+// --- Outfits of the Fappages women (what they wear themselves; if one wears nothing there, the HUD says so)
+Red Latex Hood Queen           = girl:Red Latex Hood Queen
+Silver Latex Hood Queen        = girl:Silver Latex Hood Queen
+Black Tattooed Goth            = girl:Black Tattooed Goth
+Hot Cherry                     = girl:Hot Cherry
+Vicki's Mother                 = girl:Vicki's Mother
+Virgin Brown                   = girl:Virgin Brown
+Ghetto Bitch                   = girl:Ghetto Bitch
+Asian E Girl                   = girl:Asian E Girl
+Tattooed Redhead               = girl:Tattooed Redhead
+Bluehead Octopus               = girl:Bluehead Octopus
+Lexi Campbell                  = girl:Lexi Campbell
+Nicole Redhead                 = girl:Nicole Redhead
+Vicki                          = girl:Vicki
+Viper                          = girl:Viper
+
+// --- Strippers, swingers, fetish (NPC, colour unknown)
+Stripper Bikini 3              = 86FF6CBB:44E21C90  // Bikini Bra 3 (style 7)
+Stripper Bikini 11             = A33C7A9E:44E21C90  // Bikini Bra 11 (style 3)
+Stripper Bikini 17             = B00806BD:44E21C90  // Bikini Bra 17 (style 5)
+Stripper Bikini 18             = 9516C2F5:44E21C90  // Bikini Bra 18 (style 1)
+Stripper Triangle Bra 2        = 6BFA5D83:3A6B3B19  // Triangle Bra 2 (style 1)
+Stripper Strapless Bra 2       = D14C7119:CCD4C5C9  // Strapless Bra 1 (style 4)
+Stripper Net Top 2             = EA1B3FDF:44E21C90  // Tights Base Layer Top 3 (style 2)
+Stripper Mini Dress            = A76129C8:A10A5B31  // Mini Dress 12 (style 1)
+Swinger Balcony Bra            = 9E9E3628:F8260C6A  // Balcony Bra 2 (style 3)
+Bondage Bra 2                  = 28BDAC51:F8260C6A  // Bondage Bra 1 (style 2)
+Corset 3                       = 22590A7E:44E21C90  // Corset Bodice 2 (style 3)
+Corset 4                       = 512AA11A:44E21C90  // Corset Bodice 2 (style 4)
+Corset 5                       = 0A18F69C:44E21C90  // Corset Bodice 2 (style 5)
+Corset 6                       = 95E4A450:44E21C90  // Corset Bodice 1 (style 2)
+Lingerie Bodysuit 2            = 07CB958D:44E21C90  // Bodysuit Lingerie 1 (style 2)
+Lingerie Bodysuit 3            = 734956BD:44E21C90  // Bodysuit Lingerie 1 (style 3)
+Nightgown                      = 8C6D2AAF:44E21C90  // Nightgown Dress 1 (style 1)
+
+// --- Club, rave, promo girls, sugar babies (NPC, colour unknown)
+Club Bustier                   = 08413B2C:3A6B3B19  // Bustier Bodice 7 (style 4)
+Club Strapless Bra             = F7325DC7:44E21C90  // Strapless Bra 5 (style 1)
+Promo Strapless Bra            = 81BFAFD9:44E21C90  // Strapless Bra 6 (style 1)
+Promo Bikini                   = 70BD9829:44E21C90  // Bikini Bra 23 (style 1)
+Sugarbaby Balcony Bra          = 42900CB5:5AB5B37D  // Balcony Bra 4 (style 2)
+Sugarbaby Bikini               = B257723E:44E21C90  // Bikini Bra 11 (style 1)
+Glam Bikini                    = 5B0A69CB:44E21C90  // Bikini Bra 12 (style 1)
+Twerk Bikini                   = 448811EE:44E21C90  // Bikini Bra 5 (style 1)
+Twerk Bikini 2                 = F1F352C2:D80395A6  // Bikini Bra 13 (style 3)
+Raver Bikini                   = 88C42D40:44E21C90  // Bikini Bra 2 (style 2)
+Raver Bikini 2                 = 1704C36B:44E21C90  // Bikini Bra 10 (style 1)
+Raver Net Top                  = 3CD8E55D:44E21C90  // Tights Base Layer Top 2
+Club Net Top                   = 98192573:44E21C90  // Tights Base Layer Top 5 (style 1)
+Promo Crop Top                 = 378631FD:44E21C90  // Cropped Tank Top 18 (style 1)
+Raver Crop Top                 = 0175DB14:44E21C90  // Cropped Tank Top 6 (style 1)
+Raver Crop Top 2               = 86E9E63C:44E21C90  // Cropped Tank Top 14
+Club Crop Shirt                = 7CC5723B:44E21C90  // Crop Shirt 2 (style 3)
+Sexy Crop Shirt                = 38D0BCE8:44E21C90  // Crop Shirt 4 (style 1)
+Biker Vest                     = F621EE1F:69D3EE70  // Biker Vest 2 (style 7)
+Club Mini Dress 6              = 57940937:44E21C90  // Mini Dress 6 (style 1)
+Club Mini Dress 18             = 621AD935:44E21C90  // Mini Dress 18 (style 1)
+Club Mini Dress 20             = BE2E2470:44E21C90  // Mini Dress 20 (style 1)
+Club Mini Dress 21             = 0EAA9D54:44E21C90  // Mini Dress 21 (style 1)
+Club Mini Dress 22             = CF3353AE:44E21C90  // Mini Dress 22 (style 1)
+Club Jumpsuit                  = 80BEE933:44E21C90  // Jumpsuit Dress 1 (style 1)
+Tight Bodysuit                 = 9A11BE7A:D17AD9AD  // Bodysuit 1 (style 1)
+Tight Bodysuit 2               = 45999185:44E21C90  // Bodysuit 2 (style 1)
+Sexy Plunge Swimsuit           = 374405FA:44E21C90  // Plunge Swimsuit 6 (style 1)
+Sexy Halter Swimsuit           = 0DC9B13E:44E21C90  // Halter Swimsuit 9
+Glam Halter Swimsuit           = F0855B93:44E21C90  // Halter Swimsuit 1
+
+// --- More NPC pieces, each kind only once (colour unknown)
+Beach Bikini 1                 = ECE73D65:CCD4C5C9  // Bikini Bra 1 (style 16)
+Beach Bikini 6                 = 8E64E1E9:44E21C90  // Bikini Bra 6 (style 1)
+Beach Bikini 8                 = 05B68FEF:44E21C90  // Bikini Bra 8 (style 1)
+Party Bikini 14                = 8644D711:44E21C90  // Bikini Bra 14
+Glam Bikini 16                 = B5329A0A:44E21C90  // Bikini Bra 16 (style 1)
+Bikini 19                      = 86BD2642:44E21C90  // Bikini Bra 19 (style 1)
+Hipster Bikini 20              = 1DA8D37C:44E21C90  // Bikini Bra 20 (style 1)
+Millionaire Bustier            = 0A1AA4F6:44E21C90  // Bustier Bodice 3
+Full Cup Bra                   = F89309D7:44E21C90  // Fullcup Bra 1
+Strapless Bra 2                = E080971B:44E21C90  // Strapless Bra 2
+Club Strapless Bra 4           = 3EF4699A:44E21C90  // Strapless Bra 4 (style 2)
+Sexy Sports Bra 2              = 68452DE4:44E21C90  // Sports Bra 2 (style 1)
+Club Sports Bra 6              = 70DD4A0D:44E21C90  // Sports Bra 6 (style 1)
+Sugarbaby Sports Bra           = 8C1AC3A0:44E21C90  // Sports Bra 11
+Halter Swimsuit 2              = 377949F2:44E21C90  // Halter Swimsuit 2 (style 1)
+DJ Halter Swimsuit             = 79B63009:44E21C90  // Halter Swimsuit 5
+Sugarbaby Halter Swimsuit      = 143A92BF:44E21C90  // Halter Swimsuit 6 (style 1)
+Plunge Swimsuit 2              = 4A2CC575:44E21C90  // Plunge Swimsuit 2 (style 1)
+Party Plunge Swimsuit          = C1462887:44E21C90  // Plunge Swimsuit 3 (style 1)
+Plunge Swimsuit 5              = B5F9E088:44E21C90  // Plunge Swimsuit 5 (style 1)
+Long Sleeve Swimsuit           = 1F875787:44E21C90  // Long-Sleeve Swimsuit 2 (style 1)
+Sexy Swimsuit 5                = 95FA0449:44E21C90  // Sport Swimsuit 5
+Nightlife Swimsuit 8           = 37F9B369:44E21C90  // Sport Swimsuit 8 (style 1)
+Sexy Tankini                   = 80DA8129:44E21C90  // Tankini Swimsuit 1
+Wetsuit (shiny)                = AA36AF18:44E21C90  // Scuba Suit 1 (style 1)
+Cocktail Dress 1               = CE05B395:44E21C90  // Cocktail Dress 1
+Cocktail Dress 2               = 1F0A2BFF:44E21C90  // Cocktail Dress 2 (style 1)
+Cocktail Dress 3               = 286676FB:44E21C90  // Cocktail Dress 3 (style 1)
+DJ Cocktail Dress              = 2E0F76DC:44E21C90  // Cocktail Dress 7 (style 1)
+Cocktail Dress 9               = C9946A3C:44E21C90  // Cocktail Dress 9 (style 1)
+Party Mini Dress 1             = A1A4A8EC:44E21C90  // Mini Dress 1 (style 1)
+Party Mini Dress 3             = 7EAA2174:44E21C90  // Mini Dress 3 (style 1)
+Party Mini Dress 4             = 2574CE83:44E21C90  // Mini Dress 4
+Nightlife Mini Dress 5         = 07B7DCA8:44E21C90  // Mini Dress 5
+Club Mini Dress 7              = DDDA46D5:44E21C90  // Mini Dress 7 (style 1)
+Guest Mini Dress 11            = 5FB73DB0:44E21C90  // Mini Dress 11 (style 1)
+Mini Dress 13                  = 31EC6263:44E21C90  // Mini Dress 13 (style 1)
+Mini Dress 23                  = 3F25103A:44E21C90  // Mini Dress 23 (style 1)
+Glam Sun Dress                 = ED821707:008CBE03  // Sun Dress 5 (style 9)
+Sexy Sun Dress                 = A375F059:7FAA202A  // Sun Dress 6 (style 1)
+Club Romper 1                  = 74F55DAF:44E21C90  // Romper 1 (style 1)
+Sugarbaby Romper 2             = 96E7CDE8:44E21C90  // Romper 2 (style 1)
+Sugarbaby Romper 4             = 037EA2C1:44E21C90  // Romper 4 (style 1)
+Nightlife Jumpsuit             = DCFAFD6C:44E21C90  // Jumpsuit Dress 2 (style 2)
+Playsuit                       = 50F9E575:44E21C90  // Playsuit Dress 2 (style 1)
+Carwash Crop Tee               = 038140F8:7B998593  // Crop T-Shirt 11 (style 3)
+Nightlife Crop Top 3           = 584092B5:44E21C90  // Cropped Tank Top 3 (style 1)
+Nightlife Crop Top 4           = 594EF6F6:44E21C90  // Cropped Tank Top 4 (style 2)
+DJ Crop Top                    = 1E2B8635:44E21C90  // Cropped Tank Top 11 (style 1)
+Raver Crop Top 3               = 2239527C:44E21C90  // Cropped Tank Top 16 (style 1)
+
+// --- Glitter and satin from the shops
+Glitter Strappy Top            = 19C0BDA9           // Ruched Strappy Top (Pale Chartreuse Glitter)
+Diamante Slip Dress            = 633C252A           // Satin Slip Dress (Black Floral Diamanté)
+Glitter Knit Dress             = 6F5D2EE9           // Knit Mini Dress (Black & Pink Floral Glitter)
+Blue Sequin Dress              = 86AFEC11           // Martini Glass Mini Dress (Vibrant Blue Sequin)
+
+
+[Bottoms]     # pants, panties, skirts, tights
+Blue Stripper                  = girl:Tattooed Blonde Bitch in Blue   // the blue stripper of the Delights club
+
+// --- Latex, leather
+Latex Pants                    = 91E61F50           // Laced Latex Pants (Black)
+Laced Leather Pants            = 2DFA5776           // Laced Leather Pants (Black Distressed)
+Leather Flares                 = 31605944           // Split Flared Leggings (Black Leather)
+Leather Baggy Pants            = 0FB30FE7           // Baggy Jeans (Black Leather)
+Leather Hot Pants              = 07393E68           // Zipped Leather Hot Pants (Dark Brown)
+Snakeskin Pencil Skirt         = B382B1C5           // Tailored Pencil Skirt (Anthracite Snakeskin)
+Satin Zip Pants                = 9D8DDCD1           // High Waisted Zip Cargos (Black Satin & Silver)
+
+// --- Fishnet, thongs
+Fishnet Tights                 = 5D61BA5B           // Fishnet Tights (Black)
+Thong                          = A0BB721B           // Thong Bikini Bottoms (Black)
+Tied Thong                     = 50724F1E           // Tied Thong Bikini Bottoms (Black)
+String Thong                   = 5DDA37FC           // String Thong Bikini Bottoms (Blood Red)
+Skimpy Hike Slip               = B6BA92D3           // Skimpy Hike Bikini Bottoms (Black & Taupe)
+
+// --- Short skirts and hot pants
+Pleated Mini Skirt             = 6393B674           // Pleated Mini Skirt (Black)
+Rhinestone Cutoff Skirt        = 39293480           // Cutoff Mini Skirt (Black Rhinestone)
+Cargo Mini Skirt               = B614F943           // Cargo Mini Skirt (Black)
+Rhinestone Mini Skirt          = C3377285           // Mini Skirt (Silver Rhinestone)
+Fitted Mini Skirt              = AC75D41A           // Fitted Mini Skirt (Fuchsia Glitter)
+Pencil Skirt                   = A425130A           // Tailored Pencil Skirt (Black)
+Satin Split Skirt              = DF709AA2           // High Split Maxi Skirt (Black Satin)
+Sarong                         = B348C562           // Short Sarong (Black)
+Open Cutoffs                   = 7010264D           // Open Denim Cutoffs (Black Overdye)
+Rhinestone Shorts              = F8E57C47           // High Waisted Denim Shorts (Faded Black Rhinestone)
+
+// --- Worn only by NPCs (NPC, colour unknown)
+G-String 1                     = 25BDFDF7:44E21C90  // G-String Underwear 1 (style 1)
+G-String 2                     = DEFF5243:44E21C90  // G-String Underwear 2
+G-String 3                     = 6F65C6BC:44E21C90  // G-String Underwear 3
+G-String 4                     = 0A084BEA:44E21C90  // G-String Underwear 4 (style 1)
+G-String 5                     = 43E4A2AE:44E21C90  // G-String Underwear 5
+G-String 6                     = 4DD75943:44E21C90  // G-String Underwear 6 (style 1)
+Thong 5                        = BD1AB9A6:44E21C90  // Thong Underwear 5
+Thong 6                        = 69031FEE:44E21C90  // Thong Underwear 6 (style 1)
+Thong 1                        = 71B986BB:44E21C90  // Thong Underwear 1
+Tanga 2                        = 3440ED90:44E21C90  // Tanga Underwear 2
+Tanga 3                        = 70750FD7:44E21C90  // Tanga Underwear 3
+Stockings / Tights 1           = 77ACEA82:44E21C90  // Tights Base Layer Bottoms 1
+Stockings / Tights 2           = 691C4D61:44E21C90  // Tights Base Layer Bottoms 2
+Stockings / Tights 4           = 8DB01688:44E21C90  // Tights Base Layer Bottoms 4
+Stockings / Tights 5           = C0627BEC:44E21C90  // Tights Base Layer Bottoms 5
+Stockings / Tights 7           = E24DBFC2:44E21C90  // Tights Base Layer Bottoms 7
+Biker Pants                    = 4DD02B27:44E21C90  // Biker Pants 2 (style 1)
+Hotpants 1                     = 4ADBD306:44E21C90  // Hotpants Shorts 1 (style 1)
+Hotpants 8                     = 6802B28A:44E21C90  // Hotpants Shorts 8 (style 1)
+
+// --- Outfits of the Fappages women (what they wear themselves; if one wears nothing there, the HUD says so)
+Red Latex Hood Queen           = girl:Red Latex Hood Queen
+Silver Latex Hood Queen        = girl:Silver Latex Hood Queen
+Black Tattooed Goth            = girl:Black Tattooed Goth
+Hot Cherry                     = girl:Hot Cherry
+Vicki's Mother                 = girl:Vicki's Mother
+Virgin Brown                   = girl:Virgin Brown
+Ghetto Bitch                   = girl:Ghetto Bitch
+Asian E Girl                   = girl:Asian E Girl
+Tattooed Redhead               = girl:Tattooed Redhead
+Bluehead Octopus               = girl:Bluehead Octopus
+Lexi Campbell                  = girl:Lexi Campbell
+Nicole Redhead                 = girl:Nicole Redhead
+Vicki                          = girl:Vicki
+Viper                          = girl:Viper
+
+// --- G-strings and skimpy panties (NPC, colour unknown)
+Stripper G-String 1            = BF9B7BEB:44E21C90  // G-String Underwear 1 (style 2)
+Stripper G-String 6            = 191C995C:44E21C90  // G-String Underwear 6 (style 2)
+G-String 4, other              = 5D7B22E7:44E21C90  // G-String Underwear 4 (style 2)
+Promo Thong                    = 6A5E5415:44E21C90  // Thong Underwear 6 (style 2)
+Thong 6, style 3               = 737792DD:44E21C90  // Thong Underwear 6 (style 3)
+Thong 6, style 4               = E3DCC378:44E21C90  // Thong Underwear 6 (style 4)
+Carwash Slip                   = 788895D6:44E21C90  // Swimming Underwear 9
+Dancer Slip                    = 05DCD1EE:44E21C90  // Swimming Underwear 10
+Raver Slip                     = 35FD80FE:44E21C90  // Swimming Underwear 12
+Club Slip                      = 0D62C893:44E21C90  // Swimming Underwear 4
+Promo Slip                     = C3C13B64:44E21C90  // Swimming Underwear 6 (style 2)
+Sexy Slip 3                    = 6D0BF389:44E21C90  // Swimming Underwear 3 (style 1)
+Sexy Slip 14                   = A420150A:44E21C90  // Swimming Underwear 14 (style 1)
+Sexy Slip 20                   = D9B642EC:44E21C90  // Swimming Underwear 20 (style 1)
+Sexy Slip 25                   = 84D9936F:44E21C90  // Swimming Underwear 25 (style 1)
+Hip Hop Briefs                 = D2112DA1:44E21C90  // Briefs Underwear 1
+
+// --- Tight and short skirts (NPC, colour unknown)
+Club Pencil Skirt              = C082ACC9:44E21C90  // Pencil Skirt 7 (style 1)
+Raver Pencil Skirt             = B8CABF50:44E21C90  // Pencil Skirt 14
+Promo Pencil Skirt             = 6BBF60F3:44E21C90  // Pencil Skirt 21 (style 1)
+Carwash Skirt                  = AE16F63B:44E21C90  // Pencil Skirt 4 (style 6)
+Sexy Pencil Skirt              = 7F1CC969:44E21C90  // Pencil Skirt 5 (style 2)
+Club Tube Skirt                = A8A66BD5:44E21C90  // Tube Skirt 5 (style 6)
+Promo Tube Skirt               = 6A42110E:44E21C90  // Tube Skirt 1 (style 1)
+Glam Tube Skirt                = 678BD218:44E21C90  // Tube Skirt 2 (style 2)
+Sexy Tube Skirt                = 176B244A:44E21C90  // Tube Skirt 3 (style 2)
+
+// --- Hot pants, shorts, leggings (NPC, colour unknown)
+Raver Hotpants                 = CAB58F57:44E21C90  // Hotpants Shorts 1 (style 3)
+Hotpants 4                     = F624EF47:44E21C90  // Hotpants Shorts 4 (style 3)
+Hotpants 2                     = 68650993:44E21C90  // Hotpants Shorts 2 (style 1)
+Hotpants 6                     = 1C94EE54:44E21C90  // Hotpants Shorts 6 (style 1)
+Sexy Jean Shorts 5             = A19F102A:44E21C90  // Jean Shorts 5 (style 1)
+Sexy Jean Shorts 12            = 010B88B0:44E21C90  // Jean Shorts 12 (style 1)
+Sexy Jean Shorts 19            = E2955EC1:44E21C90  // Jean Shorts 19 (style 1)
+Club Leggings                  = 77987C82:44E21C90  // Leggings 1 (style 7)
+Party Leggings                 = 5131828A:44E21C90  // Leggings 7
+Biker Pants, other             = C7405774:44E21C90  // Biker Pants 2 (style 2)
+
+// --- More NPC pieces, each kind only once (colour unknown)
+Bikini Slip 5                  = 5DE8BB60:8FF97ED1  // Swimming Underwear 5 (style 12)
+Bikini Slip 8                  = 65CE9B19:44E21C90  // Swimming Underwear 8 (style 1)
+Bikini Slip 11                 = 7EF55D88:44E21C90  // Swimming Underwear 11
+Bikini Slip 13                 = A9653E54:44E21C90  // Swimming Underwear 13 (style 1)
+Party Bikini Slip 16           = 04F10343:44E21C90  // Swimming Underwear 16 (style 1)
+Club Boxers                    = E30A7F4F:44E21C90  // Boxers Underwear 1
+Party Pencil Skirt             = D48E9F07:44E21C90  // Pencil Skirt 1 (style 2)
+Tight Skirt 2                  = 11A61C28:44E21C90  // Pencil Skirt 2 (style 1)
+Tight Skirt 3                  = 59AD9BE0:44E21C90  // Pencil Skirt 3
+Tennis Skirt                   = DB571F3D:44E21C90  // Pencil Skirt 6 (style 1)
+Tight Skirt 8                  = 52273CB7:44E21C90  // Pencil Skirt 8 (style 1)
+Sports Skirt 9                 = D3B59F08:37B8586C  // Pencil Skirt 9 (style 1)
+Tight Skirt 13                 = A2D9B77F:44E21C90  // Pencil Skirt 13 (style 1)
+Tight Skirt 15                 = 6FE9B1A7:44E21C90  // Pencil Skirt 15 (style 1)
+Nightlife Skirt 17             = 2D083B23:44E21C90  // Pencil Skirt 17 (style 1)
+Tight Skirt 18                 = 243026EE:44E21C90  // Pencil Skirt 18 (style 1)
+Secretary Skirt                = 3011DDAB:44E21C90  // Pencil Skirt 19
+Glam Tube Skirt 4              = F13DD8BC:44E21C90  // Tube Skirt 4 (style 1)
+Raver Jean Shorts              = C3E51587:44E21C90  // Jean Shorts 21 (style 1)
+Sexy Jean Shorts 9             = AC949FFF:0CA9532A  // Jean Shorts 9 (style 2)
+Party Jean Shorts 17           = F92EC956:44E21C90  // Jean Shorts 17 (style 1)
+Influencer Jean Shorts         = 33865778:44E21C90  // Jean Shorts 2 (style 1)
+Beach Jean Shorts 4            = 99FD630A:84001C8D  // Jean Shorts 4 (style 2)
+Redneck Jean Shorts            = 638A7372:44E21C90  // Jean Shorts 10 (style 1)
+Party Jean Shorts 15           = EB90780C:0CA9532A  // Jean Shorts 15 (style 4)
+Sexy Leggings 6                = D84EEEA8:44E21C90  // Leggings 6 (style 1)
+Sugarbaby Leggings 9           = C7939F5B:D17AD9AD  // Leggings 9 (style 4)
+Fitness Leggings 3             = 96A9E5EA:44E21C90  // Leggings 3 (style 1)
+Fitness Leggings 5             = 2DA5F445:44E21C90  // Leggings 5 (style 7)
+Club Cycling Shorts            = C7BD9E40:44E21C90  // Sports Base Layer Bottoms 10
+Party Cycling Shorts           = 749F20E5:84001C8D  // Sports Base Layer Bottoms 2 (style 2)
+Vicki's Cycling Shorts         = 2E6C4494:44E21C90  // Sports Base Layer Bottoms 6
+Club Sports Shorts             = DB1E4F4C:44E21C90  // Sports Shorts 5 (style 1)
+Sexy Jeans 35                  = 4C7F0A3E:44E21C90  // Jeans 35 (style 1)
+Sugarbaby Jeans 45             = C2D5EE69:0CA9532A  // Jeans 45 (style 11)
+Club Jeans 2                   = 71D6934F:44E21C90  // Jeans 2 (style 1)
+Club Jeans 48                  = 45216BD0:44E21C90  // Jeans 48 (style 1)
+Club Dress Pants               = DEF617A1:0A1CE9CA  // Dress Pants 1 (style 5)
+Nightlife Pants 14             = 2541B685:44E21C90  // Dress Pants 14 (style 1)
+
+// --- Leather, gold and black from the shops
+Baggy Leather Jeans, Used      = A707BD6E           // Used Baggy Jeans (Black Leather)
+Snakeskin Wide Pants           = 227BF921           // Wide Leg Dress Pants (Anthracite Snakeskin)
+Studded Jeans                  = 1F413023           // Studded Wide Leg Jeans (Black Overdye)
+Gold Leggings                  = 063F7DD9           // Santo Capra Training Leggings (Black & Gold)
+Gold Lounge Shorts             = DAE69AF9           // Santo Capra Lounge Shorts (Black & Gold)
+Gold Tiger Jeans               = 1B95F267           // Santo Capra Jeans (Black & Gold Tiger Print)
+Crochet Maxi Skirt             = 510245BA           // Drawstring Split Maxi Skirt (Black Crochet)
+Jersey Mini Skirt              = 9A006DF9           // Jersey Mini Skirt (Black)
+Gold Tied Thong                = E7097C92           // SN Tied Thong Bikini Bottoms (Dark Taupe & Gold)
+Leopard Bike Shorts            = AF27CFAB           // High Waist Bike Shorts (Leopard Print)
+Denim Cutoffs                  = 7E6C8EE9           // Denim Cutoffs (Black Overdye)
+
+
+[Shoes]       # high heels, boots
+Blue Stripper                  = girl:Tattooed Blonde Bitch in Blue   // the blue stripper of the Delights club
+
+// --- Boots: leather, vinyl
+Patent Knee Boots              = F3D6736B           // Knee High Leather Boots (Black Patent Crocodile)
+Suede Knee Boots               = 1EC345B0           // SN Knee High Boots (Black Suede)
+Platform Boots                 = 1080942B           // Leather Platform Boots (Black)
+Suede Ankle Boots              = 2D1E84D4           // Block Heel Ankle Boots (Black Suede)
+Combat Boots                   = 572496A3           // Combat Boots (Black)
+
+// --- High heels
+Patent Pumps                   = E89C5F5F           // Pointed Toe Court Shoes (Black Patent Leather)
+Lace Pumps                     = 81E911FA           // Pointed Toe Court Shoes (Black Lace)
+Studded Stilettos              = 92D3D2BD           // Ankle Strap Stilettos (Black Leather Studded)
+Patent Stilettos               = 6FFAF0AE           // Ankle Strap Stilettos (Black Patent Crocodile)
+Acrylic Peep Toes              = F98D132F           // Peep Toe Stilettos (Black & Black Acrylic)
+Twisted Stilettos              = 95B4268A           // Twisted Strap Stilettos (Black Patent Crocodile)
+Pearl Heels                    = 8FC8B43F           // Pearl Block Heel Sandals (Black)
+Leather Wedges                 = 01732501           // Wedge Buckle Strap Sandals (Black Leather)
+Gladiator Sandals              = 71FD6990           // Gladiator Strap Sandals (Black)
+
+// --- Worn only by NPCs (NPC, colour unknown)
+Stripper Long Boots            = 49DB3E69:44E21C90  // Long Boots 2 (style 1)
+Long Boots 1                   = 70ABC40C:44E21C90  // Long Boots 1 (style 1)
+Knee Boots 1                   = 2B6AD5F5:44E21C90  // Knee-High Boots 1 (style 1)
+Knee Boots 2                   = B83E187A:6FA34840  // Knee-High Boots 2 (style 1)
+Knee Boots 6                   = 6D9C24F7:44E21C90  // Knee-High Boots 6 (style 1)
+Stripper Heels 14              = FC0A410F:44E21C90  // Courts Shoes 14 (style 4)
+Stripper Heels 15              = 0CE0D1E8:44E21C90  // Courts Shoes 15 (style 1)
+Stripper Heels 22              = F95519DB:44E21C90  // Courts Shoes 22 (style 1)
+Biker Boots                    = D83CE678:44E21C90  // Biker Boots 1 (style 1)
+
+// --- Shoes of the Fappages women (what they wear themselves; if one wears nothing there, the HUD says so)
+Red Latex Hood Queen           = girl:Red Latex Hood Queen
+Silver Latex Hood Queen        = girl:Silver Latex Hood Queen
+Black Tattooed Goth            = girl:Black Tattooed Goth
+Hot Cherry                     = girl:Hot Cherry
+Vicki's Mother                 = girl:Vicki's Mother
+Virgin Brown                   = girl:Virgin Brown
+Ghetto Bitch                   = girl:Ghetto Bitch
+Asian E Girl                   = girl:Asian E Girl
+Tattooed Redhead               = girl:Tattooed Redhead
+Bluehead Octopus               = girl:Bluehead Octopus
+Lexi Campbell                  = girl:Lexi Campbell
+Nicole Redhead                 = girl:Nicole Redhead
+Vicki                          = girl:Vicki
+Viper                          = girl:Viper
+
+// --- Stripper heels and boots (NPC, colour unknown)
+Stripper Heels 14, other       = D45527F9:44E21C90  // Courts Shoes 14 (style 3)
+Stripper Heels 14, third       = B8D3BAF2:44E21C90  // Courts Shoes 14 (style 10)
+Stripper Heels 15, other       = 8A106238:44E21C90  // Courts Shoes 15 (style 2)
+Stripper Heels 22, other       = D4216AAC:44E21C90  // Courts Shoes 22 (style 2)
+Stripper Heels 22, third       = BDE5CD04:44E21C90  // Courts Shoes 22 (style 3)
+Stripper Long Boots 2          = F7C8CD2E:44E21C90  // Long Boots 2 (style 2)
+Stripper Long Boots 3          = F9642950:44E21C90  // Long Boots 2 (style 3)
+Stripper Long Boots 4          = 56DD0C59:44E21C90  // Long Boots 2 (style 4)
+Stripper Long Boots 5          = 7824761E:44E21C90  // Long Boots 2 (style 5)
+
+// --- Club, rave, promo girls, sugar babies (NPC, colour unknown)
+Club Heels 3                   = C1BCFEA0:6FA34840  // Courts Shoes 3 (style 6)
+Club Heels 6                   = 50F0D8AF:44E21C90  // Courts Shoes 6 (style 1)
+Club Heels 10                  = 6CCD09F2:44E21C90  // Courts Shoes 10 (style 1)
+Club Heels 11                  = 0E2D08CE:6FA34840  // Courts Shoes 11 (style 3)
+Club Heels 12                  = 8BBC03E0:44E21C90  // Courts Shoes 12 (style 2)
+Sugarbaby Heels                = 054D3F79:44E21C90  // Courts Shoes 5 (style 1)
+Promo Heels                    = C7514B86:44E21C90  // Courts Shoes 16 (style 2)
+Party Heels 4                  = 391E73D3:44E21C90  // Courts Shoes 4 (style 4)
+Glam Sandals                   = 382A8932:44E21C90  // Sandals Shoes 12 (style 1)
+Sugarbaby Sandals              = 0AD8AE53:44E21C90  // Sandals Shoes 18 (style 1)
+Club Sandals                   = F2E1364A:44E21C90  // Sandals Shoes 8 (style 1)
+Club Long Boots                = 70ABC40C:6FA34840  // Long Boots 1 (style 3)
+Club Biker Boots               = F54B810D:6FA34840  // Biker Boots 3 (style 2)
+Raver Boots                    = E08D1E0E:1E2F0834  // Casual Boots 1 (style 9)
+Raver Ankle Boots              = EB9908E0:C90F7944  // Ankle Boots 4 (style 11)
+Raver Combat Boots             = 153CFCCF:44E21C90  // Combat Boots 3 (style 1)
+
+// --- More NPC shoes, each kind only once (colour unknown)
+Roxy's Ankle Boots             = B2B104F7:44E21C90  // Ankle Boots 1 (style 1)
+Escort Combat Boots            = 9DE30EE0:652CFD9C  // Combat Boots 2 (style 4)
+Club Combat Boots 4            = FC8340D7:44E21C90  // Combat Boots 4 (style 1)
+Nightlife Heels 1              = 72C1BCFB:6FA34840  // Courts Shoes 1 (style 2)
+Party Heels 2                  = F7A6853E:44E21C90  // Courts Shoes 2 (style 2)
+Evening Heels 7                = 8EAC9D41:6FA34840  // Courts Shoes 7 (style 7)
+Elegant Heels 9                = 212AF322:44E21C90  // Courts Shoes 9 (style 1)
+Nightlife Heels 18             = E9088849:44E21C90  // Courts Shoes 18 (style 1)
+Elegant Heels 21               = BB2FDD65:6FA34840  // Courts Shoes 21 (style 3)
+Cowgirl Boots                  = 6D594A8F:B8CCC339  // Cowboy Boots 3 (style 3)
+Riding Boots                   = 964414FB:44E21C90  // Riding Boots 1 (style 1)
+Motocross Boots                = 8F8E0874:44E21C90  // Motocross Boots 1 (style 1)
+Widow's Sandals 2              = 016793C5:44E21C90  // Sandals Shoes 2 (style 1)
+Beach Sandals 4                = 2BF168D8:44E21C90  // Sandals Shoes 4 (style 1)
+Glam Sandals 7                 = 1955EC51:44E21C90  // Sandals Shoes 7 (style 1)
+Evening Sandals 9              = 09013EF0:6FA34840  // Sandals Shoes 9 (style 1)
+Evening Sandals 13             = 72747DC5:44E21C90  // Sandals Shoes 13 (style 1)
+Boho Sandals 17                = 14AFC201:44E21C90  // Sandals Shoes 17 (style 1)
+Beach Sandals 20               = 27736788:44E21C90  // Sandals Shoes 20 (style 1)
+Twerk Flip Flops               = 75837271:44E21C90  // Flip-Flops Shoes 6 (style 1)
+Sexy Flip Flops 8              = 158174AE:6FA34840  // Flip-Flops Shoes 8 (style 1)
+Glam Flip Flops 12             = 9690A6D0:B8CCC339  // Flip-Flops Shoes 12 (style 2)
+Raver Work Boots               = 6D859222:0D64B8DA  // Work Boots 6 (style 1)
+Techno Sneakers                = 365AD403:44E21C90  // Sneakers Shoes 51 (style 3)
+Nightlife Sneakers             = D29F4D32:44E21C90  // Sneakers Shoes 58 (style 2)
+Party Oxfords                  = 302982D2:3D26F8C9  // Oxford Shoes 1 (style 4)
+
+// --- Glitter, leather and snakeskin from the shops
+Glitter Flip Flops             = 5E504B73           // Skinny Thong Flip Flops (Black Glitter)
+Jeweled Sandals                = D5102B29           // Jeweled T-Strap Sandals (Black Leather & White)
+H Strap Leather Sandals        = 9A9A2656           // H Strap Sandals (Black Leather)
+Wedge Thong Sandals            = 3E5BF956           // Wedge Buckle Thong Sandals (Black Leather)
+Gold Cross Strap Sandals       = 8EA27E46           // SC Thick Cross Strap Sandals (Ivory & Gold)
+Cross Strap Suede Sandals      = 0A01F673           // Thick Cross Strap Sandals (Black Suede)
+Buckle Sandals                 = 251FEC5A           // Cushioned Buckle Sandals (Black)
+Double Strap Sandals           = 01627BEE           // Double Thick Strap Sandals (Black)
+Multi Strap Sandals            = E185BF47           // Multi Strap Sandals (Black)
+Tiger Knee High Boots          = 2B2A5E7A           // Knee High Pony Hair Boots (Tiger Print)
+Zip Ankle Boots                = 161FE7D1           // Side Zip Ankle Boots (Black Suede)
+Snakeskin Cowboy Boots         = BC56A0A0           // Stitch Detail Cowboy Boots (Snakeskin & Brown Leather)
+Leather Logger Boots           = AF3B792A           // Ankle Cushion Logger Boots (Black Leather)
+Leather Ankle Boots            = E54125F5           // Ankle Work Boots (Black Leather)
+Black Army Boots               = F4F941C2           // Lightweight Tactical Boots (Black)
+Court Shoes                    = F5ECFA00           // Sessanta Nove Court Shoes (Walnut)
+Lace Espadrilles               = 09990404           // Espadrilles (Black Lace)
+Mesh Ballet Flats              = 67529CC3           // Ballet Flats (Black Polyester Mesh)
+Leather Slides                 = 0184EA77           // Eris Basics Slides (Black Leather)
+Raffia Slides                  = 87661305           // Slab Slides (Black Raffia)
+Snakeskin High Tops            = E7BF6716           // Eris Rook 1 High Customs (Dark Snakeskin)
+Silver Sneakers                = 12411621           // Eris Rise Low (Black, Cyan & Silver)
+Snake Print Slip-Ons           = 32ACB6EE           // Canvas Slip-Ons (Black & White Snake Print)
+Leopard Slip-Ons               = 80282E10           // MID Canvas Slip-Ons (Black & Leopard Print)
+
+
+[Tattoos]     # all tattoos at once (the HUD shows "Individual" for them)
+Blue Stripper                  = girl:Tattooed Blonde Bitch in Blue   // the blue stripper of the Delights club
+Tattooed Redhead               = girl:Tattooed Redhead
+Black Tattooed Goth            = girl:Black Tattooed Goth
+Viper                          = girl:Viper
+
+// The other Fappages women (if one has no tattoos, the HUD says so)
+Silver Latex Hood Queen        = girl:Silver Latex Hood Queen
+Red Latex Hood Queen           = girl:Red Latex Hood Queen
+Vicki                          = girl:Vicki
+Vicki's Mother                 = girl:Vicki's Mother
+Hot Cherry                     = girl:Hot Cherry
+Virgin Brown                   = girl:Virgin Brown
+Ghetto Bitch                   = girl:Ghetto Bitch
+Asian E Girl                   = girl:Asian E Girl
+Bluehead Octopus               = girl:Bluehead Octopus
+Lexi Campbell                  = girl:Lexi Campbell
+Nicole Redhead                 = girl:Nicole Redhead
+
+// --- 50 themed sets from the game's tattoo parlors, black shaded where it exists
+Roses & Thorns                 = 02A95F3B + 573121BC + 27AEEB44 + AC42753E + 95BA96A9 // Rose (Shaded) + Barbed Rose + Queen of Thorns + Shackled Rose + Bed of Roses
+Barbed Wire                    = 4024532F + 573121BC + 47B76859 + 5FBF244F // Barbed Wire (Shaded) + Barbed Rose + Chained Beauty + Spiked Heart
+Snakes                         = 92534A3C + 35E91CDE + 2155045D + 64DB3894 // Snake (Shaded) + Blossoming Snake + Impaled Snake + Wounded Snake
+Spider Web                     = 3F365C26 + 63D9C43E + 8FD09FBE + ECE9ACBB // Spider (Shaded) + Family Web + Skeleton Hand (Shaded) + Barbed Wire (Outline)
+Butterflies                    = FB5899C7 + 2A323994 + 074691BC + 5E9126DF + 13852C62 // Butterfly (Shaded) + Tribal Butterfly (Shaded) + Butterfly Floral + Winter Butterfly + Lovely Butterfly
+Butterfly Daggers              = 47216470 + EAA1D92A + 2E85DBF0 + 50D1A0CB // Butterfly Dagger (Shaded) + Dagger Through Hearts (Shaded) + Heart Switchblade + Butterfly Portrait
+Cyber Girl                     = 2FD7BD5D + 0378E43C + E428623E + A8397FAD // Cyber Glyph Butterfly + Cyber Glyph Gunner + Chrome Charm Chain + Chrome Devil Heart
+Chrome Hearts                  = A8397FAD + E428623E + 5FBF244F + 2B8C91BB // Chrome Devil Heart + Chrome Charm Chain + Spiked Heart + Dual Hearts
+Stripper Classics              = 5645D187 + F64192FA + 643D2700 + 07C20C0B + 48631FE8 // Martini (Shaded) + Cherries (Shaded) + Lollipop + Make It Rain + Daddy
+Bad Girl                       = 48631FE8 + 66BA7CA5 + F64192FA + 791FE57E // Daddy + Bow (Shaded) + Cherries (Shaded) + Kissing Bench
+Bows                           = 66BA7CA5 + 9F14879F + FC4FC011 + 2B8C91BB // Bow (Shaded) + Charm Chain + Crystal Pendant + Dual Hearts
+Cherry Bomb                    = F64192FA + BA972A76 + 90AB2C00 + 643D2700 // Cherries (Shaded) + Flames (Shaded) + Flaming Dice (Shaded) + Lollipop
+Casino                         = 90AB2C00 + F837BF7B + 5645D187 + 33B35372 + 89963F0C // Flaming Dice (Shaded) + Life's a Gamble (Outline) + Martini (Shaded) + Maneki-neko + Drama Masks & Dice
+Vegas Night                    = 34058D07 + 86488775 + 07C20C0B + 7535B8E4 // Martini (Outline) + Stars (Shaded) + Make It Rain + Fast Life (Outline)
+Flames                         = BA972A76 + 20EEFF4C + 440392AE + 72FA96F0 // Flames (Shaded) + Fire-Breathing Dragon + Flaming Dice (Outline) + Demon Biker
+Demon Queen                    = 3B903C98 + CC1648A1 + AF20C631 + 27AEEB44 // Winged Demon + Winged Devil + Horned Dragon + Queen of Thorns
+Dark Angel                     = 2E594B0B + 566D7928 + 8191AD9E + B03CD2DD // Angel Wings (Shaded) + Cherub (Shaded) + Seraph + Hidden Sorrow
+Heaven                         = 1E61AB1C + 2CB625BA + 3A818339 + F9551EB8 // Angel Wings (Outline) + Cherub (Outline) + Celestial (Outline) + Every Sinner, Every Saint
+Virtue & Vice                  = B247EA02 + 2E594B0B + CC1648A1 + A8AB46F2 // Virtue & Vice + Angel Wings (Shaded) + Winged Devil + Dual Morality
+Skulls                         = 217152B4 + 16E7626D + 4C031FE1 + C84D8134 // Skull & Crossbones (Shaded) + Skulls & Roses + Skull Crescent Moon + Skull with Boned Wings
+Skeleton                       = 8FD09FBE + 55F6C1FA + 905DCB44 + 845C2242 // Skeleton Hand (Shaded) + Skeletal Cowboy + Death's Embrace + Dancing with Death
+Grim Reaper                    = 7ECF579F + 09384329 + 2B0C88A7 + 74470EC5 // Trailing Reaper + Reaper with Peacock + Death's Head + Sword (Shaded)
+Goth Garden                    = 41236719 + FDFA2C18 + 02A95F3B + 16E7626D + EC8C860D // Flowering Blackout + Smoking Floral + Rose (Shaded) + Skulls & Roses + Night Mandala
+Blackout                       = 29220527 + 41236719 + A3BF1460 + EC8C860D // Mandala Blackout + Flowering Blackout + Ornamental (Shaded) + Night Mandala
+Mandalas                       = A88EFFFB + BD7B1352 + 95E2F56A + 9B42FC5F + 16EE21D2 // Floral Mandala + Geometric Mandala + Gilded Mandala + Budding Mandala + Maiden Mandala
+Gilded                         = 95E2F56A + 3E7D1109 + FC4FC011 + 8C74F558 // Gilded Mandala + Not Everything That Glitters + Crystal Pendant + Bejeweled Mace
+Ornaments                      = A3BF1460 + 869C45DE + 47F36638 + B208EF1B // Ornamental (Shaded) + Ornate Line (Shaded) + Ornate Symbol (Shaded) + Embellished Design (Shaded)
+Fine Lines                     = C6CB47B6 + 745AA15B + 0ED5FDE4 + 037E300B + B56B616E // Embellished Line (Outline) + Ornate Line (Outline) + Flower Line + Feather (Outline) + Sparkles (Outline)
+Tiny Tattoos                   = 27CFCA85 + B56B616E + 487E402D + 08683747 + 2D1E7D52 // Stars (Outline) + Sparkles (Outline) + Bow (Outline) + Cherries (Outline) + Butterfly (Outline)
+Stars & Moon                   = 86488775 + 2B05E43E + 4C031FE1 + A7BDC613 + 62712D77 // Stars (Shaded) + Celestial (Shaded) + Skull Crescent Moon + Sparkles (Shaded) + Sunburst Pattern
+Japanese Dragon                = 932A3CEC + 84E32938 + 012EB1E9 + 1E1DC398 // Eastern Dragon (Shaded) + Koi + Sakura Branch (Shaded) + Dotted Fan (Shaded)
+Samurai                        = 35BE83CA + 90B4A3BF + 35FD3442 + 012EB1E9 // Samurai Sword + Female Warriors + Crane (Shaded) + Sakura Branch (Shaded)
+Geisha Garden                  = DB3F3DDC + AB9EF338 + 4E39964C + 00694392 // Dotted Fan (Outline) + Two Cranes + Chrysanthemum (Shaded) + Goldfish & Koi
+Yakuza                         = BB83F027 + 2D6D4FCC + 84E32938 + 4E39964C + 35BE83CA // Flower Dragon + Twin Tigers (Shaded) + Koi + Chrysanthemum (Shaded) + Samurai Sword
+Lotus                          = 0D7D648C + 4C22F5F4 + 0703E410 + B201A774 // Lotus (Shaded) + Lotus Pillar + Leaves (Shaded) + Leafy Flower
+Flowers                        = D1FC1793 + 6D38D6EB + 51043721 + FCEFEEBF + 438B13DD // Flower (Shaded) + Two Flowers + Leafy Rose + Budding Rose + Bunching Floral
+Tropical                       = 71FDCF1B + 90D5675B + A2A76C33 + DFB9B30E // Hibiscus + Palm Tree (Shaded) + Dolphin (Shaded) + Flower (Outline)
+Sea Dream                      = 916CC9BE + 73B05467 + F53B04B7 + B906F9F2 // Dolphin (Outline) + Merman + Pirate's Voyage + Seafarer Patchwork
+Big Cats                       = 2D6D4FCC + DA111EDC + 2C5831D5 + A868059D // Twin Tigers (Shaded) + Tiger Butterfly + Fighting Panthers + Snow Leopard
+Wild Beasts                    = 7828990F + 88824BB6 + 57581772 + 63B8FCFD // Winged Leopard + Flying Tiger + Amphiptere + Scorpion (Shaded)
+Scorpion Sting                 = 63B8FCFD + 92534A3C + 871D1C92 + 6D7538A3 // Scorpion (Shaded) + Snake (Shaded) + Poison Patchwork + Spider (Outline)
+Peacock                        = D3BBAD42 + B9D49CB9 + 09384329 + A82B6E38 // Peacock (Shaded) + Feather (Shaded) + Reaper with Peacock + Dragonfly (Shaded)
+Pin-Up                         = ABAAB0C7 + 78D27E7B + B107985E + 791FE57E // Fairy Pinup + Three-Eyed Dog Pinup + Cheek to Cheek + Kissing Bench
+Clown                          = F79C593B + 46D9A389 + D34FA314 + 7BB74B14 // Sad Jester (Shaded) + Crying Jester + Drama Masks (Shaded) + Cherub & Masks
+Masks & Tears                  = D34FA314 + B096B24C + 6273DE8A + 8208F109 // Drama Masks (Shaded) + Crying Eyes + Masked Portrait + Eye of the Beholder
+Patchwork Love                 = 601D0426 + 6E3313DB + 4BDCA910 + 2001A770 // Dangerous Love Patchwork + Love Cuts Patchwork + Papacito Patchwork + Wild Child Patchwork
+Patchwork Death                = E9091B32 + 7C3754AE + 7F72B2A2 + 8EE7147F // Dancing with Death Patchwork + Death To Innocence Patchwork + Dicing with Death Patchwork + Live Fast Patchwork
+Gangster Girl                  = 5E207E49 + 11071BA2 + 6E2C5813 + 91600F0F + 322D7907 // Vida Loca + Sin Miedo (Shaded) + Wanted + Blooming Rifle + Aim and Fire
+Biker Babe                     = 7CB638D3 + 72FA96F0 + D5D5EF33 + 04DB3EFD // Rebellious Biker + Demon Biker + Relentless + Flames (Outline)
+Heartbreaker                   = EAA1D92A + 2B8C91BB + 081DDE99 + 42D1E071 // Dagger Through Hearts (Shaded) + Dual Hearts + Love is Thicker Than Blood + I'll Bleed After You

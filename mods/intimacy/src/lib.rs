@@ -1,6 +1,6 @@
 //! the Xbox title Paired Animation Framework & Mandy Sink Mission (`COM_KBOS_NEIGHB`) Scene Mod.
 //!
-//! Opt-in via Mod Settings -> "Intimacy" tab (`intimacy.enabled` in `mods.ini`) or `BBC_MOD_INTIMACY=1`.
+//! Opt-in via Mod Settings -> "VISF+" tab (`intimacy.enabled` in `mods.ini`) or `BBC_MOD_INTIMACY=1`.
 //! Zero edits to `apps/larp`; every target RVA prologue is verified offline and checked at startup
 //! before placing any detour (`3/3 hooks placed`).
 //!
@@ -9,39 +9,63 @@
 //! - `F8`: Replay / dev trigger with nearby Mandy (or nearest live ped) without replaying the sink minigame
 //! - `]` / `[` (or `PageUp` / `PageDown`): Next / Previous animation stage (0.35 s smooth cross-fade)
 //! - `+` / `-`: Playback speed up / down (`0.4x`..`2.5x`)
-//! - `F6`: Cycle scene camera (`Game` -> `Free Orbit` -> `Jason POV` -> `Mandy POV` -> `Cinematic Close-Up`)
-//! - `I/J/K/L` + `O/P`: Orbit camera pitch/yaw/zoom
+//! - `F6`: Cycle scene camera (`Free Orbit` -> `Jason POV` -> `Cinematic Close-Up`)
+//! - `I/J/K/L` + `O/P`: Orbit camera pitch/yaw/zoom; in `Jason POV` they (and the right stick / mouse) turn his view
 //! - `F9`: Cycle actor undress level (`Clothed` / `Top Off` / `Full Strip`)
 //! - `Numpad 4/6/8/2/7/9`: Nudge active actor X/Y/Z alignment; `Numpad 0`: toggle actor 0/1; `Numpad 5`: reset offset
 //! - `Numpad 1` / `Numpad 3`: Adjust Jason's erection angle down / up (`-35..+45 deg`)
 //! - `F10` or `Backspace`: End scene cleanly, restore outfits & camera, hand mission back cleanly
 
 mod audio;
+mod audio_out;
 mod bootycall;
 mod camera;
+mod climax;
+mod clothes_choice;
+mod clothes_cycle;
+mod clothes_draw;
+mod clothes_data;
+mod clothes_lucia;
+mod clothes_saved;
+mod club_clear;
+mod club_dancers;
+mod companion_talk;
+mod extra_girl;
 mod dualsense;
 mod escort;
 mod face;
+mod flashlight;
 mod fappages;
 mod female_skin_table;
 mod flirt;
 mod furniture;
 mod furniture_catalog;
 mod gamepad;
+mod hud;
+mod item_info;
 mod haptics;
 mod keybinds;
+mod listener;
+mod lucia_look;
 mod mandy_sink;
 mod math;
 mod mouse;
 mod native_ui;
 mod pack;
+mod partner_swap;
+mod pole_npc;
 mod pester;
 mod phone;
 mod prompt;
 mod rva;
+mod scene_sfx;
 mod skeleton;
+mod smoke;
+mod smoke_fx;
+mod twin_items;
 mod strip_club;
 mod undress;
+mod voice_pack;
 
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -51,7 +75,11 @@ use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VK_E, VK_F, VK_RETURN, VK_SHIFT, VK_SPACE,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GWL_EXSTYLE, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+    IsWindowVisible, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WindowFromPoint,
+};
 
 use crate::math::Vec3;
 use crate::pack::{AnimPack, StripLevel};
@@ -92,6 +120,82 @@ static START_INSTANT: OnceLock<Instant> = OnceLock::new();
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static AUTO_UNDRESS: AtomicBool = AtomicBool::new(true);
 static SCENE_TOASTS: AtomicBool = AtomicBool::new(true);
+/// Show the orgasm / voice buttons when a scene starts (VISF Teleport Edition).
+static ORGASM_HINT: AtomicBool = AtomicBool::new(true);
+
+/// Human-readable controller / KB+M binds for an action pair (Xbox naming: `Back` -> `View`).
+fn bind_hint(pad: keybinds::PadAction, kb: keybinds::Action) -> String {
+    let b = keybinds::current();
+    let p = b.get_pad(pad);
+    let k = b.get(kb);
+    let mut parts: Vec<String> = Vec::new();
+    if p.button != 0 {
+        parts.push(p.format_ini().replace("Back", "View"));
+    }
+    if !k.is_none() {
+        parts.push(k.format_ini());
+    }
+    if parts.is_empty() { "unbound".to_owned() } else { parts.join(" / ") }
+}
+
+fn orgasm_hint() -> String {
+    bind_hint(keybinds::PadAction::Orgasm, keybinds::Action::Orgasm)
+}
+
+/// A message that the VISF HUD already shows as a row (voice, orgasm, dirty talk): only posted as
+/// a native toast when the HUD is switched off.
+fn toast_without_hud(title: &str, body: &str, secs: f32) {
+    if !hud::enabled() {
+        undress::request_toast(title, body, secs);
+    }
+}
+
+/// Pure: the animation speed after one key step, on a clean multiple of 0.1 within 0.4x .. 2.5x
+/// (the usual speed keys step 0.2, the fine ones 0.1).
+fn stepped_speed(cur: f32, delta: f32) -> f32 {
+    (((cur + delta) * 10.0).round() / 10.0).clamp(0.4, 2.5)
+}
+
+/// The long-orgasm combo (controller default LB + left stick) must stay pressed this long.
+const LONG_ORGASM_HOLD_MS: u64 = 700;
+/// `hold_step` state of that combo.
+static LONG_HOLD_SINCE_MS: AtomicU64 = AtomicU64::new(0);
+static GROUP_DISMISS_SINCE: AtomicU64 = AtomicU64::new(0);
+
+fn group_dismiss_step(available: bool, pad: &gamepad::PadState, group: keybinds::PadBind, since: u64, now: u64) -> (bool, u64) {
+    let held = available && pad.held(group.modifier | group.button)
+        && (since != 0 || pad.bind_pressed_ex(group.modifier, group.button, 0));
+    hold_step(held, since, now)
+}
+
+/// Pure: a combo that fires once when it has been held `LONG_ORGASM_HOLD_MS`. `since`: 0 = not
+/// held, `u64::MAX` = held and already fired, else when the hold began. Returns (fire, new `since`).
+fn hold_step(held: bool, since: u64, now_ms: u64) -> (bool, u64) {
+    match (held, since) {
+        (false, _) => (false, 0),
+        (true, 0) => (false, now_ms.max(1)),
+        (true, u64::MAX) => (false, u64::MAX),
+        (true, s) if now_ms.saturating_sub(s) >= LONG_ORGASM_HOLD_MS => (true, u64::MAX),
+        (true, s) => (false, s),
+    }
+}
+
+/// Position and speed of the running scene for the HUD (`None` when no scene runs).
+pub(crate) fn hud_scene_info() -> Option<hud::SceneInfo> {
+    let (pack_idx, stage_idx, speed, actor1) = {
+        let s = SESSION.lock().ok()?;
+        if !s.active {
+            return None;
+        }
+        (s.pack_idx, s.stage_idx, s.speed, s.actor1)
+    };
+    let (girl, girl_changing) = partner_swap::status(actor1);
+    let guard = packs().lock().ok()?;
+    let p = guard.get(pack_idx).or_else(|| guard.first())?;
+    let stage = p.stages.get(stage_idx)?;
+    let outfit = clothes_cycle::hud_rows(actor1);
+    Some(hud::SceneInfo { stage_label: stage.label.clone(), stage_idx, stage_total: p.stages.len(), speed, girl, girl_changing, outfit })
+}
 const HAPTICS_NAMES: &[&str] = &["Off", "Subtle", "Medium", "Strong"];
 const HAPTICS_GAINS: &[f32] = &[0.0, 0.55, 0.90, 1.30];
 const RUMBLE_NAMES: &[&str] = &["Off", "Low", "Medium", "High"];
@@ -169,6 +273,19 @@ static ACTIVE_INPUT_KBM: AtomicBool = AtomicBool::new(true);
 /// Keyboard Numpad nudge target: `0` = Actor 0 (Jason), `1` = Actor 1 (Mandy), `2` = Whole Scene (Both).
 static NUDGE_MODE: AtomicU8 = AtomicU8::new(2);
 
+/// The VISF+ version, shown in the title bar of the HUD panel ("VISF+ v1.0.3") and in the log.
+pub const VISF_PLUS_VERSION: &str = "1.0.0";
+/// The Mod Settings tab of this mod (also the title of its first section, in capitals): the
+/// name alone, without the version.
+pub const VISF_MENU_NAME: &str = "VISF+";
+
+const CLOTHES_BINDS: [(usize, keybinds::Action, keybinds::PadAction); 4] = [
+    (clothes_choice::TOPS, keybinds::Action::ClothesTop, keybinds::PadAction::ClothesTop),
+    (clothes_choice::BOTTOMS, keybinds::Action::ClothesBottom, keybinds::PadAction::ClothesBottom),
+    (clothes_choice::SHOES, keybinds::Action::ClothesShoes, keybinds::PadAction::ClothesShoes),
+    (clothes_choice::TATTOOS, keybinds::Action::ClothesTattoos, keybinds::PadAction::ClothesTattoos),
+];
+
 fn scene_toast(title: &str, body: &str, duration_secs: f32) {
     if SCENE_TOASTS.load(Ordering::Relaxed) {
         undress::request_toast(title, body, duration_secs);
@@ -219,6 +336,41 @@ enum OutfitChoice {
 }
 
 static SCENE_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// The clothes key put the scene's woman back into her clothes (VISF+ 2.5.0: only her; Jason
+/// and the girls around stay as they are). A new position, a new pack or a change of girl does
+/// not undress her again until the key takes them off or the scene ends.
+static HER_DRESSED: AtomicBool = AtomicBool::new(false);
+/// VISF+ 3.0.3: whose clothes the next press of the clothes key changes while a girl dances on a
+/// pole next to the scene: `false` the scene's woman, `true` the pole dancer (then in turn).
+static CLOTHES_KEY_POLE_NEXT: AtomicBool = AtomicBool::new(false);
+
+/// Pure (VISF+ 3.0.3): whose clothes this press changes, and whose turn the next press is.
+/// Without a pole dancer it is always the scene's woman. `(pole dancer now, pole dancer next)`.
+fn clothes_key_turn(pole_next: bool, pole_dancer: bool) -> (bool, bool) {
+    if !pole_dancer {
+        (false, false)
+    } else if pole_next {
+        (true, false)
+    } else {
+        (false, true)
+    }
+}
+
+/// Pure: the level the clothes key undresses her to again: the scene's level, or completely
+/// nude in a scene that undresses nobody.
+pub(crate) fn clothes_key_level(scene_level: StripLevel) -> StripLevel {
+    if scene_level == StripLevel::None { StripLevel::Full } else { scene_level }
+}
+
+/// Pure: the level a girl is stripped to after she was changed: the scene's level; nothing for
+/// the scene's woman while the clothes key keeps her dressed (the girls around are not hers to keep).
+fn strip_after_change(who: partner_swap::Who, scene_level: StripLevel, her_dressed: bool) -> StripLevel {
+    if who == partner_swap::Who::Partner && her_dressed { StripLevel::None } else { scene_level }
+}
+/// `now_ms()` when the running (or last) scene started.
+static SCENE_STARTED_MS: AtomicU64 = AtomicU64::new(0);
+/// The player must have been in a scene this long for her after-sex line when he ends it.
+const AFTER_LINE_MIN_SCENE_MS: u64 = 20_000;
 /// Post-press delay after tapping the End Scene combination before stopping the animation.
 const USER_EXIT_DELAY_MS: u64 = 500;
 static PENDING_USER_EXIT_AT_MS: AtomicU64 = AtomicU64::new(0);
@@ -313,6 +465,27 @@ struct SceneRoles {
     actor0: usize,
     actor1: usize,
     player_is_actor1: bool,
+}
+
+/// Quick start (LB + D-Pad Up): NPCs this far around the player count as "nearby". An NPC who
+/// walked off after a scene is still found and brought back to the player's spot.
+const QUICK_START_RADIUS_M: f32 = 25.0;
+/// The booked partner (or Mandy) is taken instead of the nearest NPC when she is at most this
+/// much farther away, so a passer-by or a girl brushing past never takes her place by a step.
+const QUICK_START_PARTNER_EDGE_M: f32 = 1.5;
+
+/// Pure: whom the quick start takes. `nearest`: the nearest NPC within the radius and her
+/// distance; `partner`: the booked partner or Mandy and her distance (she may be farther than
+/// the radius: then she is brought over, as before).
+/// - Somebody is nearby: the nearest one, or the partner if she is about as near.
+/// - Nobody is nearby: the partner, if there is one.
+fn quick_start_partner(nearest: Option<(usize, f32)>, partner: Option<(usize, f32)>) -> Option<usize> {
+    match (nearest, partner) {
+        (Some((_, near_d)), Some((partner, d))) if d <= near_d + QUICK_START_PARTNER_EDGE_M => Some(partner),
+        (Some((ped, _)), _) => Some(ped),
+        (None, Some((partner, _))) => Some(partner),
+        (None, None) => None,
+    }
 }
 
 #[inline]
@@ -572,16 +745,117 @@ pub(crate) fn now_ms() -> u64 {
     START_INSTANT.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
 
-fn game_is_foreground() -> bool {
+/// Where the game is for the player this frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GameView {
+    /// The game has the keyboard: every input counts.
+    Front,
+    /// Another program has the keyboard (a launcher, a chat, a second screen), but the game is
+    /// on screen: the controller still plays the game, so it still counts; the keyboard does not.
+    InView,
+    /// Minimized or covered: nothing counts, sounds pause.
+    Away,
+}
+
+/// Pure: `front_is_ours`: the front window belongs to the game; otherwise the game's window was
+/// found, is not minimized, and its middle is not covered by another program.
+fn game_view_of(front_is_ours: bool, window_found: bool, minimized: bool, middle_is_ours: bool) -> GameView {
+    if front_is_ours {
+        GameView::Front
+    } else if window_found && !minimized && middle_is_ours {
+        GameView::InView
+    } else {
+        GameView::Away
+    }
+}
+
+/// The game's own window (found when it is not the front one), and when it was last looked for.
+static GAME_HWND: AtomicUsize = AtomicUsize::new(0);
+static GAME_HWND_SEARCHED_MS: AtomicU64 = AtomicU64::new(0);
+static LAST_GAME_VIEW: AtomicU8 = AtomicU8::new(0);
+
+/// `EnumWindows` callback: keeps the largest visible ordinary window of this process (overlays
+/// are layered, transparent or tool windows) in the `(window, area)` pair `best` points to.
+unsafe extern "system" fn pick_game_window(hwnd: HWND, best: LPARAM) -> i32 {
     unsafe {
-        let hwnd = GetForegroundWindow();
-        if hwnd.is_null() {
-            return false;
-        }
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, &mut pid);
-        pid == GetCurrentProcessId()
+        if pid != GetCurrentProcessId() || IsWindowVisible(hwnd) == 0 {
+            return 1;
+        }
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        if ex & (WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT) != 0 {
+            return 1;
+        }
+        let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        if GetWindowRect(hwnd, &mut r) == 0 {
+            return 1;
+        }
+        let area = (r.right - r.left).max(0) as i64 * (r.bottom - r.top).max(0) as i64;
+        let best = &mut *(best as *mut (usize, i64));
+        if area > best.1 {
+            *best = (hwnd as usize, area);
+        }
+        1
     }
+}
+
+fn game_view() -> GameView {
+    let view = unsafe {
+        let me = GetCurrentProcessId();
+        let pid_of = |hwnd: HWND| {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            pid
+        };
+        let fg = GetForegroundWindow();
+        if !fg.is_null() && pid_of(fg) == me {
+            GameView::Front
+        } else {
+            let mut hwnd = GAME_HWND.load(Ordering::Relaxed) as HWND;
+            if hwnd.is_null() || IsWindowVisible(hwnd) == 0 || pid_of(hwnd) != me {
+                // Look for the game's window, at most once a second.
+                let now = now_ms().max(1);
+                let last = GAME_HWND_SEARCHED_MS.load(Ordering::Relaxed);
+                if last == 0 || now.saturating_sub(last) >= 1_000 {
+                    GAME_HWND_SEARCHED_MS.store(now, Ordering::Relaxed);
+                    let mut best: (usize, i64) = (0, 0);
+                    EnumWindows(Some(pick_game_window), &mut best as *mut (usize, i64) as LPARAM);
+                    GAME_HWND.store(best.0, Ordering::Relaxed);
+                    hwnd = best.0 as HWND;
+                } else {
+                    hwnd = core::ptr::null_mut();
+                }
+            }
+            let found = !hwnd.is_null();
+            let minimized = found && IsIconic(hwnd) != 0;
+            let mut middle_is_ours = false;
+            if found && !minimized {
+                let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                if GetWindowRect(hwnd, &mut r) != 0 {
+                    let top = WindowFromPoint(POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 });
+                    middle_is_ours = !top.is_null() && pid_of(top) == me;
+                }
+            }
+            game_view_of(false, found, minimized, middle_is_ours)
+        }
+    };
+    if LAST_GAME_VIEW.swap(view as u8 + 1, Ordering::Relaxed) != view as u8 + 1 {
+        tracing::info!(
+            "intimacy: game window: {}",
+            match view {
+                GameView::Front => "in front (keyboard and controller count)",
+                GameView::InView => "another program is in front, the game is on screen (the controller still counts, the keyboard does not)",
+                GameView::Away => "minimized or covered (no input, sounds pause)",
+            }
+        );
+    }
+    view
+}
+
+/// Is the game off the screen for the player (sounds pause, no input)?
+fn game_away() -> bool {
+    game_view() == GameView::Away
 }
 
 fn packs() -> &'static Mutex<Vec<AnimPack>> {
@@ -598,6 +872,58 @@ fn pack_matches_anchor(pack: &AnimPack, anchor_filter: Option<&str>) -> bool {
         Some(want) => pack.anchor_type.eq_ignore_ascii_case(want),
         None => pack.anchor_type.is_empty() || pack.anchor_type.eq_ignore_ascii_case("bed"),
     }
+}
+
+/// Counts scene starts (also the restart of a running scene on a pack switch).
+static SCENE_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+/// The running scene as the extra girl needs it (`extra_girl`, script thread).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SceneForExtra {
+    /// Changes with every (re)start of the scene: the actors were locked anew.
+    pub epoch: u64,
+    pub anchor: Vec3,
+    pub anchor_yaw: f32,
+    pub actor0: usize,
+    pub actor1: usize,
+    /// How far the scene undresses its actors right now.
+    pub strip: StripLevel,
+}
+
+/// `None` when no scene runs (or the session is busy: ask again on the next pump).
+pub(crate) fn scene_for_extra() -> Option<SceneForExtra> {
+    let s = SESSION.try_lock().ok()?;
+    s.active.then(|| SceneForExtra {
+        epoch: SCENE_EPOCH.load(Ordering::Acquire),
+        anchor: s.anchor,
+        anchor_yaw: s.anchor_yaw,
+        actor0: s.actor0,
+        actor1: s.actor1,
+        strip: s.strip_level,
+    })
+}
+
+/// "All Animations" setting: every scene plays the positions of all packs, whatever the place.
+static ALL_ANIMATIONS: AtomicBool = AtomicBool::new(false);
+
+/// Pure: the pack and the position a scene starts with. Normally the pack `select_matching_pack_index`
+/// picks, from its first position. With "All Animations" the merged pack, starting at the first
+/// position that fits the place.
+fn select_scene_start(
+    packs: &[AnimPack],
+    preferred: usize,
+    anchor_filter: Option<&str>,
+    all: bool,
+    prefer_lucia: bool,
+    manual_pack: bool,
+) -> Option<(usize, usize)> {
+    if all {
+        if let Some(idx) = packs.iter().position(|p| p.id == pack::ALL_PACK_ID && !p.stages.is_empty()) {
+            let start = pack::merged_start_index(packs, |p| pack_matches_anchor(p, anchor_filter));
+            return Some((idx, start.min(packs[idx].stages.len() - 1)));
+        }
+    }
+    select_matching_pack_index(packs, preferred, anchor_filter, prefer_lucia, manual_pack).map(|i| (i, 0))
 }
 
 static PACK_MANUALLY_SELECTED: AtomicBool = AtomicBool::new(false);
@@ -674,6 +1000,27 @@ fn step_stage_across_packs(
     }
 }
 
+/// Pure: the next position for LB+D-Pad. Inside the merged "All Animations" pack it stays in that
+/// pack and wraps around (its anchor type matches no place, so `step_stage_across_packs` would leave
+/// it); in every other pack it is `step_stage_across_packs`.
+fn step_stage(
+    packs: &[AnimPack],
+    cur_pack: usize,
+    cur_stage: usize,
+    anchor_filter: Option<&str>,
+    delta: isize,
+) -> Option<(usize, usize, usize, usize)> {
+    if let Some(p) = packs.get(cur_pack).filter(|p| p.id == pack::ALL_PACK_ID) {
+        let n = p.stages.len();
+        if n == 0 {
+            return None;
+        }
+        let next = (cur_stage as isize + delta).rem_euclid(n as isize) as usize;
+        return Some((cur_pack, next, 1, 1));
+    }
+    step_stage_across_packs(packs, cur_pack, cur_stage, anchor_filter, delta)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn start_scene(
     actor0: usize,
@@ -689,9 +1036,14 @@ fn start_scene(
     car_constraint: Option<furniture::CarSceneConstraint>,
 ) -> bool {
     let preferred_pack = SELECTED_PACK.load(Ordering::Relaxed);
+    if extra_girl::pairs::reserved(actor0) || extra_girl::pairs::reserved(actor1) || extra_girl::pairs::editing() {
+        return false;
+    }
+    let all_animations = ALL_ANIMATIONS.load(Ordering::Relaxed);
     let manual_pack = PACK_MANUALLY_SELECTED.load(Ordering::Relaxed);
     let (
         pack_idx,
+        start_stage,
         pack_name,
         first_person_pack,
         stage_id,
@@ -709,9 +1061,16 @@ fn start_scene(
         depth_limit_m,
         clips,
     ) = {
-        let Ok(guard) = packs().lock() else { return false };
-        let Some(resolved_idx) =
-            select_matching_pack_index(&guard, preferred_pack, anchor_filter, player_is_actor1, manual_pack)
+        let Ok(mut guard) = packs().lock() else { return false };
+        if pack::sync_merged_pack(&mut guard, all_animations) {
+            tracing::info!(
+                "intimacy: All Animations {} ({} packs in the list)",
+                if all_animations { "on: merged pack built" } else { "off: merged pack removed" },
+                guard.len()
+            );
+        }
+        let Some((resolved_idx, start_stage)) =
+            select_scene_start(&guard, preferred_pack, anchor_filter, all_animations, player_is_actor1, manual_pack)
         else {
             let hint = pack::expected_packs_dir_hint();
             if let Some(want) = anchor_filter {
@@ -721,7 +1080,7 @@ fn start_scene(
                 );
                 native_ui::dismiss_kitchen_choice_modal();
                 undress::request_toast(
-                    "VISF - MISSING PACK",
+                    "VISF+ - MISSING PACK",
                     &format!("No '{want}' furniture animation pack found in mods\\intimacy\\packs\\!"),
                     6.0,
                 );
@@ -733,7 +1092,7 @@ fn start_scene(
                 native_ui::dismiss_kitchen_choice_modal();
                 mandy_sink::release_modal_pause_token();
                 undress::request_toast(
-                    "VISF - MISSING PACKS",
+                    "VISF+ - MISSING PACKS",
                     "Animation packs not found! Extract mods\\intimacy\\packs\\ into your LARP folder or reinstall via BBC Mod Manager.",
                     8.0,
                 );
@@ -741,11 +1100,12 @@ fn start_scene(
             return false;
         };
         let p = &guard[resolved_idx];
-        let stage = &p.stages[0];
+        let stage = &p.stages[start_stage];
         (
             resolved_idx,
+            start_stage,
             p.name.clone(),
-            p.first_person_pack,
+            pack::is_first_person(&guard, resolved_idx, start_stage),
             stage.id.clone(),
             stage.label.clone(),
             p.stages.len(),
@@ -852,40 +1212,69 @@ fn start_scene(
     if from_mandy_sink {
         mandy_sink::set_mission_paused(true);
         mandy_sink::set_suppress_reject(true);
-    } else if bootycall::active_companion_ped().is_some_and(|p| p == actor0 || p == actor1) {
+    } else if bootycall::active_companion_ped().is_some_and(|p| p == actor0 || p == actor1)
+        // A scene with one of the girls who came along (VISF+ 2.4.0) is a scene of the booking
+        // too: the booked partner leaves the group and joins the girls around it.
+        || (matches!(bootycall::main_for_extra(), Some((_, bootycall::MainForExtra::Following(_), _, _)))
+            && (extra_girl::girl_name(actor1).is_some() || extra_girl::girl_name(actor0).is_some()))
+    {
         bootycall::on_scene_started();
     }
 
+    // VISF+ 3.1.0: what she wears before the scene undresses her, for the clothes keys' file.
+    if !player_is_actor1
+        && !SCENE_ACTIVE.load(Ordering::Acquire)
+        && !undress::has_target(actor1)
+        && !rva::is_lucia_ped(actor1)
+        && !undress::keeps_chosen(actor1)
+        // (A woman who was turned into another was noted then.)
+        && partner_swap::turned_into(actor1).is_none()
+    {
+        let name = if bootycall::active_companion_ped() == Some(actor1) {
+            bootycall::active_companion_name()
+        } else {
+            extra_girl::girl_name(actor1).unwrap_or("Woman")
+        };
+        clothes_cycle::note_woman(actor1, name, None);
+    }
+
+    // (A pack switch while the clothes key keeps the scene's woman dressed: she stays dressed.)
+    let her_dressed = HER_DRESSED.load(Ordering::Relaxed);
+    let strip_her = |level: StripLevel| {
+        if !her_dressed {
+            undress::request_strip(actor1, level, true);
+        }
+    };
     let (bikini_mode, applied_strip) = match outfit_choice {
         OutfitChoice::MandyBikini => {
             if player_is_actor1 {
                 // Lucia + Male Partner ("Have Sex (Keep Outfits)"): keep Lucia's outfit intact and strip
                 // male partner's bottoms/underwear only so his shirt/jacket stays on while exposing genitals.
                 undress::request_strip(actor0, StripLevel::BottomsOnly, false);
-                undress::request_strip(actor1, StripLevel::Bikini, true);
+                strip_her(StripLevel::Bikini);
             } else {
                 undress::request_strip(actor0, StripLevel::Full, false);
-                undress::request_strip(actor1, StripLevel::Bikini, true);
+                strip_her(StripLevel::Bikini);
             }
             (true, StripLevel::Bikini)
         }
         OutfitChoice::FullNude => {
             undress::request_strip(actor0, StripLevel::Full, false);
-            undress::request_strip(actor1, StripLevel::Full, true);
+            strip_her(StripLevel::Full);
             (false, StripLevel::Full)
         }
         OutfitChoice::Auto => {
             let lvl = if AUTO_UNDRESS.load(Ordering::Relaxed) { strip } else { StripLevel::None };
             if lvl != StripLevel::None {
                 undress::request_strip(actor0, lvl, false);
-                undress::request_strip(actor1, lvl, true);
+                strip_her(lvl);
             }
             (false, lvl)
         }
     };
     undress::sync_pov_hide_upper(actor0, camera::should_hide_actor0_upper_for_pov());
 
-    SELECTED_STAGE.store(0, Ordering::Relaxed);
+    SELECTED_STAGE.store(start_stage, Ordering::Relaxed);
     NUDGE_MODE.store(2, Ordering::Relaxed);
     PENDING_USER_EXIT_AT_MS.store(0, Ordering::Release);
     if let Ok(mut imp) = PELVIS_IMPACT.lock() {
@@ -908,17 +1297,56 @@ fn start_scene(
             anchor,
             anchor_yaw,
             pack_idx,
-            stage_idx: 0,
+            stage_idx: start_stage,
             speed,
             strip_level: applied_strip,
         };
     }
+    SCENE_EPOCH.fetch_add(1, Ordering::AcqRel);
 
     let now = now_ms();
+    SCENE_STARTED_MS.store(now, Ordering::Relaxed);
     haptics::ensure_started();
     haptics::trigger_scene_start();
     trigger_pad_rumble_fallback(130, 110.0);
     audio::start_scene_audio(actor0, actor1, &stage_id, &stage_label, oral_mouth_open, oral_role, speed, now);
+    climax::exit();
+    climax::mark_position_start(now);
+    climax::auto_plan(now);
+    club_dancers::on_scene_start(anchor, now);
+    partner_swap::on_scene_start(actor1);
+    // Lucia herself as the scene's woman (an NPC in Jason's story): her look is copied.
+    // (Not when she wears what the clothes keys chose.)
+    if !undress::keeps_chosen(actor1) {
+        lucia_look::copy_from_scene_partner(actor1);
+    }
+    // A scene with Lucia or Vicki herself, however they met: her own voice folder, if there is one.
+    if !player_is_actor1 {
+        let needle = if rva::is_lucia_ped(actor1) {
+            Some(("Lucia", voice_pack::LUCIA_VOICE_NEEDLE))
+        } else if rva::is_ped_model(actor1, rva::VICKI_MODEL_KEY) {
+            Some(("Vicki", voice_pack::VICKI_VOICE_NEEDLE))
+        } else {
+            None
+        };
+        if let Some((name, needle)) = needle {
+            let _ = voice_pack::on_partner_look(name, Some(needle));
+        }
+    }
+    if ORGASM_HINT.load(Ordering::Relaxed) {
+        // The VISF HUD shows the buttons permanently; this toast is only for a switched-off HUD.
+        toast_without_hud(
+            "VISF+",
+            &format!(
+                "Orgasm: {} (after {} s)   Voice: {} ({})",
+                orgasm_hint(),
+                climax::UNLOCK_AFTER_MS / 1000,
+                bind_hint(keybinds::PadAction::CycleVoice, keybinds::Action::CycleVoice),
+                voice_pack::scene_voice_name()
+            ),
+            4.5,
+        );
+    }
     face::start_scene(&stage_id, &stage_label, oral_mouth_open, oral_role, speed, now);
     DIAG_FOLLOWUP_AT_MS.store(now + 4500, Ordering::Relaxed);
     let outfit_tag = if bikini_mode {
@@ -957,8 +1385,11 @@ fn start_scene(
         String::new()
     };
     scene_toast(
-        "INTIMACY",
-        &format!("{anchor_tag}{pack_tag}{stage_label}{outfit_tag} [1/{stage_total}] | [/]: stage | \\/Ins (L1/LB+X/A): pack | L1/LB+Circle/B: exit"),
+        "VISF+",
+        &format!(
+            "{anchor_tag}{pack_tag}{stage_label}{outfit_tag} [{}/{stage_total}] | LB+D-Pad: stage/pack | RB+Stick: move | LB+B: exit",
+            start_stage + 1
+        ),
         6.0,
     );
     tracing::info!(
@@ -1009,6 +1440,24 @@ fn switch_pack_delta(delta: isize) {
             s.pack_idx,
         )
     };
+    // All Animations: the "next pack" key jumps to the first position of the next pack inside the
+    // merged list (bed -> car -> chair -> ...), without restarting the scene.
+    let cur_stage = SESSION.lock().map(|s| s.stage_idx).unwrap_or(0);
+    let jump = {
+        let Ok(guard) = packs().lock() else { return };
+        if guard.get(cur_pack).is_some_and(|p| p.id == pack::ALL_PACK_ID) {
+            let to = if delta < 0 { pack::merged_prev_pack_start(&guard, cur_stage) } else { pack::merged_next_pack_start(&guard, cur_stage) };
+            Some(to as isize - cur_stage as isize)
+        } else {
+            None
+        }
+    };
+    if let Some(delta) = jump {
+        if delta != 0 {
+            switch_stage(delta);
+        }
+        return;
+    }
     let next = {
         let Ok(guard) = packs().lock() else { return };
         let matching: Vec<usize> = guard
@@ -1097,7 +1546,7 @@ fn switch_stage(delta: isize) {
     ) = {
         let Ok(guard) = packs().lock() else { return };
         let Some((next_pack, next_stage, p_pos, p_total)) =
-            step_stage_across_packs(&guard, pack_idx, cur_stage, anchor_filter, delta)
+            step_stage(&guard, pack_idx, cur_stage, anchor_filter, delta)
         else {
             return;
         };
@@ -1108,7 +1557,7 @@ fn switch_stage(delta: isize) {
             p_pos,
             p_total,
             p.name.clone(),
-            p.first_person_pack,
+            pack::is_first_person(&guard, next_pack, next_stage),
             next_stage,
             p.stages.len(),
             st.id.clone(),
@@ -1162,7 +1611,10 @@ fn switch_stage(delta: isize) {
             && effective_strip != cur_strip
         {
             undress::request_strip(actor0, effective_strip, false);
-            undress::request_strip(actor1, effective_strip, true);
+            // (Not while the clothes key keeps the scene's woman dressed.)
+            if !HER_DRESSED.load(Ordering::Relaxed) {
+                undress::request_strip(actor1, effective_strip, true);
+            }
         }
         camera::on_pack_stage_changed(first_person_pack, contact_mode, oral_role);
         undress::sync_pov_hide_upper(actor0, camera::should_hide_actor0_upper_for_pov());
@@ -1174,6 +1626,11 @@ fn switch_stage(delta: isize) {
                 s.strip_level = effective_strip;
             }
         }
+        let now = now_ms();
+        if climax::exit().is_some() {
+            audio::stop_climax(now, true);
+        }
+        climax::mark_position_start(now);
         let toast_body = if crossed_pack && pack_total > 1 {
             format!("{pack_name} (Pack {pack_pos}/{pack_total}) — {label} [{}/{stage_total}]", new_idx + 1)
         } else if pack_total > 1 {
@@ -1181,8 +1638,11 @@ fn switch_stage(delta: isize) {
         } else {
             format!("{label} [{}/{stage_total}]", new_idx + 1)
         };
-        scene_toast("INTIMACY", &toast_body, if crossed_pack { 4.5 } else { 3.5 });
-        let now = now_ms();
+        scene_toast(
+            "VISF+",
+            &format!("{toast_body}   Orgasm: {}", orgasm_hint()),
+            if crossed_pack { 4.5 } else { 3.5 },
+        );
         haptics::trigger_stage_pulse();
         trigger_pad_rumble_fallback(75, 95.0);
         audio::update_stage(&stage_id, &label, oral_mouth_open, oral_role, speed, now);
@@ -1206,7 +1666,14 @@ fn stop_scene(reason: &str) {
         imp.reset();
     }
     mute_dualsense_outputs();
-    let (was_active, was_from_mandy_sink, a0, a1) = {
+    flashlight::on_scene_stop();
+    HER_DRESSED.store(false, Ordering::Relaxed);
+    CLOTHES_KEY_POLE_NEXT.store(false, Ordering::Relaxed);
+    climax::exit();
+    hud::hide();
+    club_dancers::on_scene_stop(now_ms());
+    partner_swap::on_scene_stop();
+    let (was_active, was_from_mandy_sink, a0, a1, her_is_player) = {
         let Ok(mut s) = SESSION.lock() else { return };
         let a = s.active;
         let ms = s.from_mandy_sink;
@@ -1219,19 +1686,43 @@ fn stop_scene(reason: &str) {
         s.car_exit = None;
         s.locked_vehicle = None;
         s.car_constraint = None;
-        (a, ms, p0, p1)
+        (a, ms, p0, p1, s.player_is_actor1)
     };
     if !was_active {
+        clothes_cycle::reset();
         return;
     }
     skeleton::clear();
+    extra_girl::on_scene_stop();
+    smoke::on_scene_stop();
+    climax::auto_clear();
     face::clear();
     audio::request_stop_scene_audio();
+    // The player ended a scene that ran for a while: she says an after-sex line.
+    {
+        let now = now_ms();
+        let ran_ms = now.saturating_sub(SCENE_STARTED_MS.load(Ordering::Relaxed));
+        if reason == "user exit" && ran_ms >= AFTER_LINE_MIN_SCENE_MS {
+            let after_ms = voice_pack::play_after(now);
+            if let Some(ms) = after_ms {
+                face::start_talk(a1, now, ms); // her mouth moves while she says it
+            }
+            let played = after_ms.is_some();
+            tracing::info!("intimacy: after-sex line ({})", if played { "played" } else { "no clip in her voice folder" });
+        }
+    }
     camera::set_scene(false, Vec3::ZERO, 0.0, 0, 0);
     // Queue clothing restoration BEFORE unlocking so `request_unlock_all` sees pending restore
     // batches and holds `EntityCmd::Unlock` until clothes re-apply (~220 ms), preventing
     // `CEventShockingSeenNaked` flee triggers on companion peds right after scene exit.
-    undress::request_restore_all();
+    // VISF+ 3.1.2: the woman goes on in the clothes and tattoos chosen with the clothes keys (not
+    // Mandy in the middle of her mission). VISF+ 3.2.0: the Lucia you play too, if she keeps them.
+    let keeps = (!was_from_mandy_sink && (!her_is_player || clothes_lucia::keeps(a1))).then_some(a1);
+    if let Some(her) = keeps {
+        clothes_cycle::note_kept(her);
+    }
+    clothes_cycle::reset();
+    undress::request_restore_all_but(keeps);
     undress::request_unlock_all();
     undress::request_restore_hidden_props();
     let now = now_ms();
@@ -1248,7 +1739,7 @@ fn stop_scene(reason: &str) {
     bootycall::on_scene_stopped(reason == "user exit");
     escort::on_scene_stopped(reason == "user exit");
     strip_club::on_scene_stopped(reason == "user exit");
-    scene_toast("INTIMACY", "Scene ended - outfits & controls restored", 3.0);
+    scene_toast("VISF+", "Scene ended - outfits & controls restored", 3.0);
     tracing::info!("intimacy: scene STOPPED ({reason}); outfits & camera restored");
 }
 
@@ -1360,12 +1851,52 @@ fn tick_frame() {
         let Ok(s) = SESSION.lock() else { return };
         (s.active, s.speed, s.actor0, s.actor1)
     };
+    // Pause menu, map, mod settings: every voice clip stops (the loops fade out, see below).
+    voice_pack::set_paused(rva::is_game_paused());
+    // Her distance to the camera sets the volume of her voice and of the scene loops: the scene
+    // partner, or the booked partner while she is in the world (waiting, following).
+    {
+        let her = if active { Some(actor1).filter(|&p| is_ped_live(p)) } else { bootycall::tracked_partner().map(|(ped, _)| ped) };
+        listener::update(
+            her.and_then(rva::entity_world_pos),
+            camera::last_cam_pos(),
+            rva::local_player_ped().and_then(rva::entity_world_pos),
+        );
+    }
     if active {
         if !is_ped_live(actor0) || !is_ped_live(actor1) {
+            let gone = if !is_ped_live(actor0) { actor0 } else { actor1 };
+            let (del_blocks, qd_blocks, _, _) = undress::despawn_block_counts();
+            tracing::warn!(
+                "intimacy: scene ped={gone:#x} is gone from the world (held by the script: {}, despawn blocks can_del={del_blocks} queue_destroy={qd_blocks})",
+                club_dancers::holds(gone)
+            );
             stop_scene("actor despawned");
             return;
         }
+        // A running orgasm ends by itself: back to the position at its previous speed.
+        if climax::is_finished(now) {
+            if let Some(restore) = climax::exit() {
+                audio::stop_climax(now, false);
+                face::update_speed(restore);
+                climax::mark_position_start(now);
+                tracing::info!("intimacy: orgasm finished (speed back to {restore:.2}x)");
+            }
+        }
+        // Sound loop under the position (mouth sounds / clapping), by the position's own speed;
+        // silent during an orgasm.
+        scene_sfx::tick(speed, climax::is_active() || rva::is_game_paused() || game_away());
+        // An orgasm drives the playback speed (build-up -> peak -> afterglow -> return) on top of any stage.
+        let speed = match climax::effective_speed(now) {
+            Some(eff) => {
+                face::update_speed(eff);
+                eff
+            }
+            None => speed,
+        };
         skeleton::advance_clock(dt, speed);
+        // The extra girls' solo loops run on the same clock (and speed up with an orgasm).
+        skeleton::advance_solo(dt, speed);
         camera::update_collision_probe();
         undress::sync_pov_hide_upper(actor0, camera::should_hide_actor0_upper_for_pov());
         if skeleton::take_cabin_auto_dirty() {
@@ -1395,17 +1926,61 @@ fn tick_frame() {
         }
     }
 
-    let foreground = game_is_foreground();
-    let game_paused = rva::is_game_paused();
-    let binds = keybinds::current();
-    let (wheel_delta, mouse_active) = if foreground {
-        (mouse::take_bind_wheel(), mouse::take_mouse_activity())
-    } else {
+    // The extra girls' own moans while their solo loops run next to the scene.
+    extra_girl::tick_frame(now, active, rva::is_game_paused() || game_away());
+    extra_girl::pairs::tick(now, dt, rva::is_game_paused() || game_away());
+    // Lucia's story look is copied while the player is Lucia.
+    lucia_look::tick(now, active);
+    // "420": the drags of the joint in Jason's hand. With "420" on, his new scenes light it by itself.
+    let jason_scene = active && SESSION.lock().map(|s| !s.player_is_actor1).unwrap_or(false);
+    smoke::auto_light(active, jason_scene);
+    if let Some(text) = smoke::tick_frame(now, active, rva::is_game_paused() || game_away()) {
+        scene_toast("VISF+", text, 3.0);
+    }
+
+    let view = game_view();
+    // The controller plays the game also while another program has the keyboard.
+    let pad_only = view == GameView::InView;
+    if view == GameView::Away {
+        GROUP_DISMISS_SINCE.store(0, Ordering::Relaxed);
+        extra_girl::pairs::reset_dismiss_hold();
         mouse::set_capture(false);
         let _ = mouse::take_bind_wheel();
         let _ = mouse::take_mouse_activity();
-        (0, false)
-    };
+        if let Ok(mut keys) = KEYS.lock() {
+            keys.clear();
+        }
+        mute_dualsense_outputs();
+        bootycall::tick_frame(false, false, false, false, false);
+        strip_club::tick_frame(false, false, active);
+        escort::tick_frame(false, false, active, false);
+        flirt::tick_frame(false, false, active);
+        return;
+    }
+    let foreground = !pad_only;
+
+    let game_paused = rva::is_game_paused();
+    // VISF HUD (bottom left): scene panel, waiting-partner panel and all messages.
+    hud::update(now, game_paused, active);
+    // A partner who follows Jason says a dirty line now and then (on foot and in the car).
+    companion_talk::tick(now, active, game_paused);
+    // A booked woman greets Jason once when she is first within about 10 m.
+    companion_talk::tick_greeting(now, active, game_paused);
+    // A change of the woman's character that is in progress (in-scene "next girl").
+    partner_swap::tick(now, active, actor1, extra_girl::is_scene_girl);
+    // A chosen piece of clothing whose files have just come in (VISF+ 3.1.0).
+    if let Some((title, text)) = clothes_cycle::tick(active, actor1, now) {
+        scene_toast(title, &text, 3.0);
+    }
+    // The Lucia you play wears what was saved for her (VISF+ 3.2.0).
+    if let Some((title, text)) = clothes_lucia::tick(active, game_paused, now) {
+        scene_toast(title, &text, 3.0);
+    }
+    let binds = keybinds::current();
+    let wheel_delta = mouse::take_bind_wheel();
+    let mouse_active = mouse::take_mouse_activity();
+    // Another program has the keyboard and the mouse: what is typed and clicked there is not ours.
+    let (wheel_delta, mouse_active) = if pad_only { (0, false) } else { (wheel_delta, mouse_active) };
 
     let Ok(mut keys) = KEYS.lock() else { return };
     let Ok(mut pad) = PAD.lock() else { return };
@@ -1444,7 +2019,7 @@ fn tick_frame() {
     let want_mouse = (foreground
         && active
         && !game_paused
-        && ((camera::enabled() && camera::mode() == camera::CamMode::Orbit) || kb_move_held))
+        && ((camera::enabled() && camera::mode().is_steerable()) || kb_move_held))
         || pole_cam_orbit;
     mouse::set_capture(want_mouse);
 
@@ -1486,7 +2061,37 @@ fn tick_frame() {
     let kb_act_ex = |a: keybinds::Action, exclude_mods: &keybinds::KbModSet| {
         keys.action_pressed_ex(&binds, a, exclude_mods.as_slice())
     };
-    let crib_vis = !active && !game_paused && bootycall::crib_prompts_visible();
+    // Proximity alone never diverts movement or animation keys. The editor owns them
+    // only after explicit entry and never while the player's own scene is running.
+    let dancer_controls = !active && !game_paused && !extra_girl::pairs::editing()
+        && !native_ui::is_modal_open() && !rva::is_cellphone_active();
+    if !dancer_controls {
+        GROUP_DISMISS_SINCE.store(0, Ordering::Relaxed);
+    }
+    if foreground && dancer_controls && kb_act_ex(keybinds::Action::CallGirl, &freeroam_kb_mods) {
+        let message = extra_girl::call_girl(extra_girl::CallContext::FreeRoam);
+        undress::request_toast("VISF+", message, 3.0);
+    }
+    let group = binds.group_dismiss();
+    if extra_girl::pairs::hold_dismiss(dancer_controls && prompt::dancer_dismiss_visible(), &pad, group, now) {
+        GROUP_DISMISS_SINCE.store(0, Ordering::Relaxed);
+        return;
+    }
+    if !active && extra_girl::pairs::editing() {
+        if !game_paused && !native_ui::is_modal_open() {
+            extra_girl::pairs::controls(now, dt, &pad, &binds,
+                |a| kb_act_ex(a, &scene_kb_mods), |a| pad_act_ex(a, scene_mods));
+        }
+        return;
+    }
+    if dancer_controls
+        && extra_girl::pairs::request(pad_act_ex(keybinds::PadAction::PairToggle, freeroam_mods | group.modifier),
+            pad_act_ex(keybinds::PadAction::PairEdit, freeroam_mods), false) {
+        GROUP_DISMISS_SINCE.store(0, Ordering::Relaxed);
+        return;
+    }
+    let pair_prompt = prompt::pair_prompt_visible();
+    let crib_vis = !active && !game_paused && !pair_prompt && bootycall::crib_prompts_visible();
     let spend_k = binds.get(keybinds::Action::SpendTime);
     let spend_kb_custom = !spend_k.is_none();
     let spend_p = binds.get_pad(keybinds::PadAction::SpendTime);
@@ -1499,14 +2104,20 @@ fn tick_frame() {
         && (kb_act_ex(keybinds::Action::SpendTime, &crib_kb_mods)
             || pad_act_ex(keybinds::PadAction::SpendTime, crib_mods));
     let dismiss_kb_pressed = !active && !game_paused && kb_act_ex(keybinds::Action::SendHome, &crib_kb_mods);
-    let dismiss_pad_pressed =
-        !active && !game_paused && pad_act_ex(keybinds::PadAction::SendHome, crib_mods);
+    let guarded = extra_girl::came_along() > 0;
+    let since = GROUP_DISMISS_SINCE.load(Ordering::Relaxed);
+    let available = guarded && crib_vis && bootycall::dismiss_prompt_visible()
+        && !native_ui::is_modal_open() && !rva::is_cellphone_active();
+    let (dismiss_group, since) = group_dismiss_step(available, &pad, group, since, now);
+    GROUP_DISMISS_SINCE.store(since, Ordering::Relaxed);
+    let dismiss_pad_pressed = !guarded && !active && !game_paused && pad_act_ex(keybinds::PadAction::SendHome, crib_mods);
     // Singular binds (e.g. `R`/`V`/`C` on KB or `Y`/`X` on pad) only dismiss at the crib while the
     // prompt is shown so reloading, entering cars, or jumping outside the crib never accidentally
     // dismisses Mandy/escorts; 2-input combos (e.g. `Ctrl+R`, `LB+X`, `LT+X`) dismiss anytime.
     let dismiss_crib = crib_vis && (dismiss_kb_pressed || dismiss_pad_pressed);
     let dismiss_anytime = !active
         && !game_paused
+        && !pair_prompt
         && bootycall::active_companion_ped().is_some()
         && ((dismiss_kb_is_combo && dismiss_kb_pressed) || (dismiss_p.modifier != 0 && dismiss_pad_pressed));
     let pad_now = pad.any_button_held();
@@ -1528,7 +2139,12 @@ fn tick_frame() {
         prompt::reset_trigger_latches();
         (false, false)
     };
-    let (furn_primary, furn_secondary) = if !active && !game_paused && bootycall::furniture_prompt_visible() && furniture::has_active_target() {
+    let (furn_primary, furn_secondary) = if !active
+        && !game_paused
+        && !pair_prompt
+        && bootycall::furniture_prompt_visible()
+        && (furniture::has_active_target() || pole_npc::prompt_shown())
+    {
         prompt::poll_furniture_triggered()
     } else {
         prompt::reset_furniture_latch();
@@ -1558,7 +2174,7 @@ fn tick_frame() {
     );
     bootycall::tick_frame(
         (prompt_primary && allow_native_primary) || spend_custom,
-        (prompt_secondary && allow_native_secondary) || dismiss_crib,
+        (prompt_secondary && allow_native_secondary && (!guarded || kb_active)) || dismiss_crib || dismiss_group,
         furn_primary,
         furn_secondary,
         dismiss_anytime,
@@ -1570,8 +2186,10 @@ fn tick_frame() {
         && !keys.held(keybinds::VK_MENU)
         && !keys.held(VK_SHIFT as i32)
         && keys.pressed(b'T' as i32);
+    // VISF+: the controller twerk toggle is LB + D-Pad Left (upstream: LB + D-Pad Down, which stays
+    // VISF+'s "teleport to her" in free roam). Keyboard T is upstream's (in a scene T is VISF+'s speed).
     let pad_twerk_toggle =
-        !active && !game_paused && pad.bind_pressed_ex(gamepad::BTN_LB, gamepad::BTN_DPAD_DOWN, 0);
+        !active && !game_paused && pad.bind_pressed_ex(gamepad::BTN_LB, gamepad::BTN_DPAD_LEFT, 0);
     strip_club::tick_frame(true, game_paused, active);
     escort::tick_frame(true, game_paused, active, kb_twerk_toggle || pad_twerk_toggle);
     flirt::tick_frame(true, game_paused, active);
@@ -1593,6 +2211,28 @@ fn tick_frame() {
                         pos.y,
                         pos.z
                     );
+                }
+            }
+        }
+
+        // VISF+ 3.2.0: the clothes keys (keyboard only: RB + a button is the game's own here) for
+        // the Lucia you play, while "Keep Lucia's Clothes and Tattoos" is on.
+        if !game_paused && !native_ui::is_modal_open() && clothes_lucia::keys_work() {
+            for (cat, key) in [
+            (clothes_choice::TOPS, keybinds::Action::ClothesTop),
+            (clothes_choice::BOTTOMS, keybinds::Action::ClothesBottom),
+            (clothes_choice::SHOES, keybinds::Action::ClothesShoes),
+            (clothes_choice::TATTOOS, keybinds::Action::ClothesTattoos),
+            ] {
+                if let Some(turn) = clothes_cycle::turn(cat, kb_act_ex(key, &scene_kb_mods), now) {
+                    if let Some((title, text)) = clothes_lucia::press(cat, turn, now) {
+                        scene_toast(title, &text, 3.0);
+                    }
+                }
+            }
+            if kb_act_ex(keybinds::Action::ClothesDelete, &scene_kb_mods) {
+                if let Some((title, text)) = clothes_lucia::delete_worn(now) {
+                    scene_toast(title, &text, 4.0);
                 }
             }
         }
@@ -1780,28 +2420,53 @@ fn tick_frame() {
                         } else if is_lucia {
                             let name = if rva::is_jason_ped(ped) { "Jason" } else { bootycall::active_companion_name() };
                             native_ui::open_companion_crib_choice_modal(name, false, true);
-                        } else if rva::is_lucia_ped(ped) {
-                            native_ui::open_companion_crib_choice_modal("Lucia", false, false);
+                        } else if !is_mandy_ped(ped) {
+                            // Any other woman: the companion dialog ("Completely Nude" on A, VISF+ 2.3.1),
+                            // not Mandy's dialog with her bikini on A.
+                            let name = if bootycall::active_companion_ped() == Some(ped) {
+                                bootycall::active_companion_name()
+                            } else if rva::is_lucia_ped(ped) {
+                                "Lucia"
+                            } else {
+                                "Partner"
+                            };
+                            native_ui::open_companion_crib_choice_modal(name, false, false);
                         } else {
                             native_ui::open_kitchen_choice_modal(false);
                         }
                     } else {
-                        undress::request_toast("INTIMACY", "No partner NPC nearby", 3.0);
+                        undress::request_toast("VISF+", "No partner NPC nearby", 3.0);
                     }
                 }
             }
         }
-        // Quick Start (KB default F8, Controller default LB+DpadUp): Instant start / replay near Mandy or partner
+        // Quick Start (KB default F8, Controller default LB+DpadUp): instant start / replay with
+        // the nearest NPC around the player, in every situation (after any scene, booked or not).
         let quick_start = kb_act_ex(keybinds::Action::QuickStart, &freeroam_kb_mods)
             || pad_act_ex(keybinds::PadAction::QuickStart, freeroam_mods);
         if quick_start {
             if let Some(player) = local_player_ped() {
                 if let Some(ppos) = entity_world_pos(player) {
-                    let partner = bootycall::active_scene_partner_ped()
+                    // The booked partner (wherever she is), the live Lucia / Jason nearby, or Mandy...
+                    let booked = bootycall::active_scene_partner_ped()
                         .and_then(|ped| entity_world_pos(ped).map(|pos| (ped, pos)))
                         .or_else(|| find_mandy_near(player, ppos, 14.0))
-                        .or_else(|| find_nearest_ped(player, ppos, 8.0));
-                    if let Some((ped, _pos)) = partner {
+                        .map(|(ped, pos)| (ped, pos.dist(ppos)));
+                    // ...and the nearest NPC around, whoever it is: since VISF+ 2.4.0 also a girl
+                    // who came along (the others and the booked partner then pleasure themselves
+                    // around the scene). Only a girl who is walking away is left out.
+                    let leaving = extra_girl::leaving_peds();
+                    // Only living humans (no animals, nobody dead or dying).
+                    let nearest = rva::find_nearest_ped_where(player, ppos, QUICK_START_RADIUS_M, |ped| {
+                        !leaving.contains(&ped) && !extra_girl::pairs::reserved(ped) && rva::is_living_human(ped)
+                    });
+                    let partner = quick_start_partner(nearest, booked);
+                    if let Some(ped) = partner {
+                        tracing::info!(
+                            "intimacy: quick start with ped {ped:#x} (nearest NPC {:?}, booked partner {:?})",
+                            nearest.map(|(p, d)| format!("{p:#x} at {d:.1} m")),
+                            booked.map(|(p, d)| format!("{p:#x} at {d:.1} m"))
+                        );
                         // Anchor directly where player is standing, refined via native WorldProbe against
                         // floor surface height and nearby walls/furniture.
                         let yaw = entity_yaw(player);
@@ -1823,11 +2488,25 @@ fn tick_frame() {
                             None,
                         );
                     } else {
-                        undress::request_toast("INTIMACY", "No partner NPC nearby (within 8m)", 3.0);
-                        tracing::info!("intimacy: quick-start pressed but no nearby partner ped found within 8 m");
+                        undress::request_toast("VISF+", "No NPC nearby (within 25 m)", 3.0);
+                        tracing::info!("intimacy: quick-start pressed but no NPC within {QUICK_START_RADIUS_M} m and no booked partner");
                     }
                 }
             }
+        }
+        // Teleport To Partner (VISF Teleport Edition; Controller default LB+DpadDown, KB default Alt+T):
+        // jumps Jason next to a booked Fappages / Pester / Mandy partner who waits at her pickup spot.
+        if kb_act_ex(keybinds::Action::TeleportToPartner, &freeroam_kb_mods)
+            || pad_act_ex(keybinds::PadAction::TeleportToPartner, freeroam_mods)
+        {
+            bootycall::request_teleport_to_companion();
+        }
+        // Bring Her Here (VISF Teleport Edition; Controller default LB+DpadRight, KB default Alt+C):
+        // a booked partner who waits at her pickup spot is dropped off near Jason for $150.
+        if kb_act_ex(keybinds::Action::CallHere, &freeroam_kb_mods)
+            || pad_act_ex(keybinds::PadAction::CallHere, freeroam_mods)
+        {
+            bootycall::request_call_here();
         }
         mute_dualsense_outputs();
         return;
@@ -1861,20 +2540,19 @@ fn tick_frame() {
         }
         PendingExitStep::Armed { exit_at_ms } => {
             PENDING_USER_EXIT_AT_MS.store(exit_at_ms, Ordering::Release);
-            scene_toast("INTIMACY", "Ending scene...", 0.6);
+            scene_toast("VISF+", "Ending scene...", 0.6);
             tracing::info!(
                 "intimacy: user exit requested -> ending scene in {USER_EXIT_DELAY_MS}ms"
             );
         }
         PendingExitStep::Waiting | PendingExitStep::Idle => {}
     }
-    if check_kb_scene(keybinds::Action::NextStage, &mut wheel_consumed)
-        || pad_act_ex(keybinds::PadAction::NextStage, scene_mods)
-    {
+    // A pad combo that also changes girls (LB+D-Pad Right / Left) belongs to the girls alone:
+    // the position is then changed with its keyboard keys or another pad combo.
+    let stage_pad = |a: keybinds::PadAction| !binds.pad_taken_by_girl_change(a) && pad_act_ex(a, scene_mods);
+    if check_kb_scene(keybinds::Action::NextStage, &mut wheel_consumed) || stage_pad(keybinds::PadAction::NextStage) {
         switch_stage(1);
-    } else if check_kb_scene(keybinds::Action::PrevStage, &mut wheel_consumed)
-        || pad_act_ex(keybinds::PadAction::PrevStage, scene_mods)
-    {
+    } else if check_kb_scene(keybinds::Action::PrevStage, &mut wheel_consumed) || stage_pad(keybinds::PadAction::PrevStage) {
         switch_stage(-1);
     }
     if check_kb_scene(keybinds::Action::NextPack, &mut wheel_consumed)
@@ -1886,27 +2564,249 @@ fn tick_frame() {
     {
         switch_pack_delta(-1);
     }
-    if check_kb_scene(keybinds::Action::SpeedUp, &mut wheel_consumed)
-        || pad_act_ex(keybinds::PadAction::SpeedUp, scene_mods)
+    // Orgasm (VISF Teleport Edition; Controller default LB+D-Pad Up, KB default Alt+O): in every
+    // position of every pack once it has played 15 s (the status box shows the countdown). It runs by
+    // itself (build-up, peak with her built-in orgasm clip, afterglow) and then returns to the normal
+    // animation. Checked before speed-up so that an old `pad_speed_up = LB+DpadUp` in
+    // intimacy-keys.ini can never fire both at once.
+    let orgasm_kb = check_kb_scene(keybinds::Action::Orgasm, &mut wheel_consumed);
+    let orgasm_pad = pad_act_ex(keybinds::PadAction::Orgasm, scene_mods);
+    // Long orgasm (keyboard default Alt+L; controller default LB + left stick pressed in and HELD
+    // for 0.7 s): the same rules, with a clip of her `longOrgasm` folder and long phases.
+    let long_kb = check_kb_scene(keybinds::Action::LongOrgasm, &mut wheel_consumed);
+    let long_pad = {
+        let pb = binds.get_pad(keybinds::PadAction::LongOrgasm);
+        let held = pb.button != 0 && pad.held(pb.modifier | pb.button);
+        let (fire, since) = hold_step(held, LONG_HOLD_SINCE_MS.load(Ordering::Relaxed), now_ms());
+        LONG_HOLD_SINCE_MS.store(since, Ordering::Relaxed);
+        fire
+    };
+    // "Her Auto Orgasm" (VISF+ 2.6.0): she comes by herself about as often as set, a normal or a
+    // long orgasm by chance; only when the keys could start one (her position 15 s old, not coming).
+    let auto = climax::auto_due(now_ms(), game_away());
+    let long_orgasm = long_kb || long_pad || auto == Some(true);
+    if orgasm_kb || orgasm_pad || long_orgasm || auto.is_some() {
+        let t = now_ms();
+        if climax::is_active() {
+            // Already coming: ignore repeated presses.
+        } else if let Some(wait) = climax::wait_seconds(t) {
+            toast_without_hud("ORGASM", &format!("Not yet - ready in {wait} s."), 2.0);
+        } else {
+            let cur = SESSION.lock().map(|s| s.speed).unwrap_or(1.0);
+            let clip_ms = audio::start_climax(t, long_orgasm);
+            let total = if long_orgasm { climax::total_for_long_clip(clip_ms) } else { climax::total_for_clip(clip_ms) };
+            climax::enter(t, cur, total, long_orgasm);
+            // The next automatic one counts from this one (also after one started with the keys).
+            climax::auto_plan(t);
+            let double = !long_orgasm && clip_ms.is_some() && voice_pack::last_orgasm_was_double();
+            let text = if long_orgasm {
+                "She's coming... long and hard"
+            } else if double {
+                "She's coming... twice"
+            } else {
+                "She's coming..."
+            };
+            toast_without_hud("ORGASM", text, 3.0);
+            tracing::info!(
+                "intimacy: {}{}{}orgasm started (from {cur:.2}x, total {total} ms, clip {clip_ms:?})",
+                if auto.is_some() { "automatic " } else { "" },
+                if long_orgasm { "long " } else { "" },
+                if double { "double " } else { "" }
+            );
+        }
+    }
+    let speed_up_shadowed = (orgasm_pad
+        && binds.get_pad(keybinds::PadAction::SpeedUp) == binds.get_pad(keybinds::PadAction::Orgasm))
+        || (orgasm_kb && binds.get(keybinds::Action::SpeedUp) == binds.get(keybinds::Action::Orgasm));
+    // Next girl, right in the scene. Controller LB+D-Pad Right / KB Alt+G: only the scene's woman
+    // turns into a random other girl (the Fappages roster with Vicki, or Lucia). Controller
+    // LB+D-Pad Left / KB 2: only the extra girls around the scene do.
+    let next_partner = check_kb_scene(keybinds::Action::NextGirl, &mut wheel_consumed)
+        || pad_act_ex(keybinds::PadAction::NextGirl, scene_mods);
+    let next_extras = check_kb_scene(keybinds::Action::NextExtras, &mut wheel_consumed)
+        || pad_act_ex(keybinds::PadAction::NextExtras, scene_mods);
+    for who in [(next_partner, partner_swap::Who::Partner), (next_extras, partner_swap::Who::Extras)]
+        .into_iter()
+        .filter_map(|(pressed, who)| pressed.then_some(who))
+    {
+        let (a1, strip, lucia) = SESSION
+            .lock()
+            .map(|s| (s.actor1, s.strip_level, s.player_is_actor1))
+            .unwrap_or((0, StripLevel::None, false));
+        if lucia {
+            // With Lucia as the player, actor1 is Lucia herself: her look is not swapped.
+            scene_toast("VISF+", "Next girl: only in Jason's scenes", 3.0);
+        } else {
+            // (In a scene with one of the girls the scene's woman is she, not the booked partner.)
+            let own = extra_girl::girl_name(a1).unwrap_or_else(bootycall::active_companion_name);
+            let strip = strip_after_change(who, strip, HER_DRESSED.load(Ordering::Relaxed));
+            partner_swap::request_next(who, a1, own, &extra_girl::scene_girls(), strip, now_ms());
+        }
+    }
+    // The direct keys (keyboard defaults 3 and 4): the scene's woman turns into Lucia / Vicki.
+    for (action, name) in [(keybinds::Action::GirlLucia, "Lucia"), (keybinds::Action::GirlVicki, "Vicki")] {
+        if check_kb_scene(action, &mut wheel_consumed) {
+            let (a1, strip, lucia) = SESSION
+                .lock()
+                .map(|s| (s.actor1, s.strip_level, s.player_is_actor1))
+                .unwrap_or((0, StripLevel::None, false));
+            if lucia {
+                scene_toast("VISF+", "Next girl: only in Jason's scenes", 3.0);
+            } else {
+                let own = extra_girl::girl_name(a1).unwrap_or_else(bootycall::active_companion_name);
+                let strip = strip_after_change(partner_swap::Who::Partner, strip, HER_DRESSED.load(Ordering::Relaxed));
+                partner_swap::request_girl(name, a1, own, strip, now_ms());
+            }
+        }
+    }
+    // Clothes on / off (keyboard default 7): the scene's woman only (VISF+ 2.5.0; before it
+    // dressed everybody around, Jason and the extra girls too). One press puts what the scene
+    // took off her back on, the next takes it off again. VISF+ 3.0.3: while a girl dances on a
+    // pole next to the scene, the presses take turns: the scene's woman, the pole dancer, the
+    // scene's woman, ... (the pole dancer starts dressed).
+    let clothes_key = check_kb_scene(keybinds::Action::ClothesToggle, &mut wheel_consumed);
+    let (pole_turn, pole_next) =
+        clothes_key_turn(CLOTHES_KEY_POLE_NEXT.load(Ordering::Relaxed), extra_girl::has_pole_dancer());
+    if clothes_key {
+        CLOTHES_KEY_POLE_NEXT.store(pole_next, Ordering::Relaxed);
+    }
+    if clothes_key && pole_turn {
+        let scene_level = SESSION.lock().map(|s| s.strip_level).unwrap_or(StripLevel::None);
+        let label = match extra_girl::toggle_pole_clothes(clothes_key_level(scene_level)) {
+            Some(true) => "Pole dancer's clothes: off",
+            Some(false) => "Pole dancer's clothes: on",
+            None => "No pole dancer",
+        };
+        scene_toast("OUTFIT", label, 2.5);
+        tracing::info!("intimacy: clothes key -> {label}");
+    } else if clothes_key {
+        let scene_level = SESSION.lock().map(|s| s.strip_level).unwrap_or(StripLevel::None);
+        let dressed = !HER_DRESSED.load(Ordering::Relaxed);
+        HER_DRESSED.store(dressed, Ordering::Relaxed);
+        let label = if dressed {
+            if undress::request_restore_ped(actor1) { "Her clothes: on" } else { "Her clothes: on (she had nothing taken off)" }
+        } else {
+            undress::request_strip_fresh(actor1, clothes_key_level(scene_level), true);
+            "Her clothes: off"
+        };
+        scene_toast("OUTFIT", label, 2.5);
+        tracing::info!("intimacy: clothes key -> {label} (ped={actor1:#x}, scene level={scene_level:?})");
+    }
+    // VISF+ 3.0.4: the flashlight from the camera (keyboard default 8: Off / 30 / 60 / 100 %) and
+    // its colour warmth (default 9).
+    if check_kb_scene(keybinds::Action::Flashlight, &mut wheel_consumed) {
+        scene_toast("LIGHT", &flashlight::step_level(), 2.5);
+    }
+    if check_kb_scene(keybinds::Action::FlashlightWarmth, &mut wheel_consumed) {
+        scene_toast("LIGHT", &flashlight::step_warmth(), 2.5);
+    }
+    // VISF+ 3.1.0: what the scene's woman wears, one category per key (keyboard defaults 5, 6, Y,
+    // Z; controller RB + Y, A, X, B): off, as before, the pieces of intimacy-clothes.txt.
+    for (cat, key, combo) in CLOTHES_BINDS {
+        // (One press: the next piece, a moment later; two quick ones: the piece before.)
+        let pressed = check_kb_scene(key, &mut wheel_consumed) || pad_act_ex(combo, scene_mods);
+        if let Some(turn) = clothes_cycle::turn(cat, pressed, now_ms()) {
+            if partner_swap::status(actor1).1 {
+                scene_toast("OUTFIT", "Wait: she is changing right now", 2.0);
+            } else if let Some((title, text)) = clothes_cycle::press(cat, actor1, turn, now_ms()) {
+                scene_toast(title, &text, 3.0);
+            }
+        }
+    }
+    // VISF+ 3.5.0: the piece the last clothes key brought leaves intimacy-clothes.txt for good
+    // (keyboard default Delete, controller RB + LT; the first press asks).
+    if check_kb_scene(keybinds::Action::ClothesDelete, &mut wheel_consumed) || pad_act_ex(keybinds::PadAction::ClothesDelete, scene_mods) {
+        if partner_swap::status(actor1).1 {
+            scene_toast("OUTFIT", "Wait: she is changing right now", 2.0);
+        } else {
+            let (title, text) = clothes_cycle::delete_worn(actor1, now_ms());
+            scene_toast(title, &text, 4.0);
+        }
+    }
+    // One more extra girl (keyboard default 1): she comes over and pleasures herself next to
+    // the scene like the girls of a booking "with extra girls".
+    if check_kb_scene(keybinds::Action::CallGirl, &mut wheel_consumed) {
+        let lucia = SESSION.lock().map(|s| s.player_is_actor1).unwrap_or(false);
+        let context = if lucia { extra_girl::CallContext::LuciaScene } else { extra_girl::CallContext::JasonScene };
+        scene_toast("VISF+", extra_girl::call_girl(context), 3.0);
+    }
+    // "420" (keyboard default B): a joint for Jason's right hand, or away with it.
+    if check_kb_scene(keybinds::Action::Smoke, &mut wheel_consumed) {
+        let lucia = SESSION.lock().map(|s| s.player_is_actor1).unwrap_or(false);
+        scene_toast("VISF+", smoke::on_key(!lucia), 3.0);
+    }
+    // Voice (VISF Teleport Edition; Controller default LB+A, KB default Alt+V): her next built-in voice.
+    if check_kb_scene(keybinds::Action::CycleVoice, &mut wheel_consumed)
+        || pad_act_ex(keybinds::PadAction::CycleVoice, scene_mods)
+    {
+        let name = voice_pack::cycle_voice();
+        toast_without_hud("VOICE", &name, 2.0);
+        tracing::info!("intimacy: partner voice -> {name}");
+    }
+    // Dirty talk on/off (VISF Teleport Edition; Controller default LB+View, KB default Alt+P):
+    // switches between off and the chosen Dirty Talk Frequency (saved in intimacy-voices.ini).
+    if check_kb_scene(keybinds::Action::ToggleTalk, &mut wheel_consumed)
+        || pad_act_ex(keybinds::PadAction::ToggleTalk, scene_mods)
+    {
+        let level = voice_pack::toggle_talk();
+        let text = if level > 0 { format!("ON ({level}/{})", voice_pack::TALK_LEVEL_MAX) } else { "OFF".to_owned() };
+        toast_without_hud("DIRTY TALK", &text, 2.0);
+        tracing::info!("intimacy: dirty talk frequency -> {level}");
+    }
+    // Scene sounds (keyboard; defaults Alt+S, Period, Comma): the loop of the running
+    // position off / on, and one tempo folder faster / slower while the animation speed stays.
+    if check_kb_scene(keybinds::Action::ToggleSounds, &mut wheel_consumed) {
+        let (what, on) = scene_sfx::toggle_current();
+        toast_without_hud("SOUNDS", &format!("{what}: {}", if on { "ON" } else { "OFF" }), 2.0);
+        tracing::info!("intimacy: {what} -> {}", if on { "on" } else { "off" });
+    }
+    let sound_step = i32::from(check_kb_scene(keybinds::Action::SoundFaster, &mut wheel_consumed))
+        - i32::from(check_kb_scene(keybinds::Action::SoundSlower, &mut wheel_consumed));
+    if sound_step != 0 {
+        let (offset, tempo, off) = scene_sfx::shift_tempo(sound_step);
+        if off {
+            toast_without_hud("SOUNDS", "Loop off for this position", 2.0);
+        } else {
+            toast_without_hud("SOUNDS", &format!("Sound tempo: {} ({offset:+}; animation speed unchanged)", tempo.dir()), 2.0);
+        }
+        tracing::info!("intimacy: sound tempo -> {} (offset {offset:+}, off={off})", tempo.dir());
+    }
+    if !speed_up_shadowed
+        && (check_kb_scene(keybinds::Action::SpeedUp, &mut wheel_consumed)
+            || pad_act_ex(keybinds::PadAction::SpeedUp, scene_mods))
     {
         if let Ok(mut s) = SESSION.lock() {
-            s.speed = (s.speed + 0.2).clamp(0.4, 2.5);
+            s.speed = stepped_speed(s.speed, 0.2);
             audio::update_speed(s.speed);
             face::update_speed(s.speed);
-            scene_toast("INTIMACY", &format!("Speed: {:.1}x", s.speed), 2.0);
+            // The HUD's Speed row shows the new value at once; a message only without the HUD.
+            toast_without_hud("VISF+", &format!("Speed: {:.1}x", s.speed), 2.0);
             tracing::info!("intimacy: speed -> {:.2}x", s.speed);
         }
     } else if check_kb_scene(keybinds::Action::SpeedDown, &mut wheel_consumed)
         || pad_act_ex(keybinds::PadAction::SpeedDown, scene_mods)
     {
         if let Ok(mut s) = SESSION.lock() {
-            s.speed = (s.speed - 0.2).clamp(0.4, 2.5);
+            s.speed = stepped_speed(s.speed, -0.2);
             audio::update_speed(s.speed);
             face::update_speed(s.speed);
-            scene_toast("INTIMACY", &format!("Speed: {:.1}x", s.speed), 2.0);
+            toast_without_hud("VISF+", &format!("Speed: {:.1}x", s.speed), 2.0);
             tracing::info!("intimacy: speed -> {:.2}x", s.speed);
         }
     }
+    // Fine speed steps of 0.1 (keyboard; defaults U = faster, T = slower).
+    let fine_step = i32::from(check_kb_scene(keybinds::Action::SpeedFineUp, &mut wheel_consumed))
+        - i32::from(check_kb_scene(keybinds::Action::SpeedFineDown, &mut wheel_consumed));
+    if fine_step != 0 {
+        if let Ok(mut s) = SESSION.lock() {
+            s.speed = stepped_speed(s.speed, 0.1 * fine_step as f32);
+            audio::update_speed(s.speed);
+            face::update_speed(s.speed);
+            toast_without_hud("VISF+", &format!("Speed: {:.1}x", s.speed), 2.0);
+            tracing::info!("intimacy: speed -> {:.2}x (fine step)", s.speed);
+        }
+    }
+
     if check_kb_scene(keybinds::Action::CycleCamera, &mut wheel_consumed)
         || pad_act_ex(keybinds::PadAction::CycleCamera, scene_mods)
     {
@@ -1930,14 +2830,17 @@ fn tick_frame() {
             s.bikini_mode = bm;
             (nl, bm, s.player_is_actor1)
         };
+        // The outfit key decides for both from here on (not the clothes key's "she stays dressed").
+        HER_DRESSED.store(false, Ordering::Relaxed);
+        CLOTHES_KEY_POLE_NEXT.store(false, Ordering::Relaxed);
         let toast_label = if bikini_mode {
             if player_is_actor1 {
                 undress::request_strip(actor0, StripLevel::BottomsOnly, false);
-                undress::request_strip(actor1, StripLevel::Bikini, true);
+                undress::request_strip_fresh(actor1, StripLevel::Bikini, true);
                 "Keep Outfits"
             } else {
                 undress::request_strip(actor0, StripLevel::Full, false);
-                undress::request_strip(actor1, StripLevel::Bikini, true);
+                undress::request_strip_fresh(actor1, StripLevel::Bikini, true);
                 if is_mandy_ped(actor1) { "Mandy's Bikini" } else { "Partner's Outfit" }
             }
         } else if next == StripLevel::None {
@@ -1945,11 +2848,11 @@ fn tick_frame() {
             "Original Outfits"
         } else if next == StripLevel::Top {
             undress::request_strip(actor0, StripLevel::Top, false);
-            undress::request_strip(actor1, StripLevel::Top, true);
+            undress::request_strip_fresh(actor1, StripLevel::Top, true);
             "Top Off"
         } else {
             undress::request_strip(actor0, StripLevel::Full, false);
-            undress::request_strip(actor1, StripLevel::Full, true);
+            undress::request_strip_fresh(actor1, StripLevel::Full, true);
             "Completely Nude"
         };
         scene_toast("OUTFIT", toast_label, 2.5);
@@ -1962,13 +2865,15 @@ fn tick_frame() {
     // Orbit camera: Mouse move + Mouse Wheel zoom, I/J/K/L + O/P keys, and Controller Right Stick + LT/RT
     let mut dyaw = 0.0f32;
     let mut dpitch = 0.0f32;
+    let mut dpitch_mouse = 0.0f32;
     let mut ddist = 0.0f32;
-    if want_mouse && !kb_move_held && camera::enabled() && camera::mode() == camera::CamMode::Orbit {
+    if want_mouse && !kb_move_held && camera::enabled() && camera::mode().is_steerable() {
         if mdx != 0 {
             dyaw += (mdx as f32) * 0.0045;
         }
         if mdy != 0 {
-            dpitch += (mdy as f32) * 0.0038;
+            dpitch_mouse = (mdy as f32) * 0.0038;
+            dpitch += dpitch_mouse;
         }
         if mwheel != 0 && !wheel_consumed {
             // Scroll up (+120) zooms in (-dist), scroll down (-120) zooms out (+dist).
@@ -1985,7 +2890,7 @@ fn tick_frame() {
     }
     if pad.connected()
         && !binds.any_action_mod_held(&pad)
-        && camera::mode() == camera::CamMode::Orbit
+        && camera::mode().is_steerable()
     {
         let (rx, ry) = pad.right_stick();
         let (lt, rt) = pad.triggers();
@@ -1994,7 +2899,26 @@ fn tick_frame() {
         ddist += (lt - rt) * 1.6 * dt;
     }
     if dyaw != 0.0 || dpitch != 0.0 || ddist != 0.0 {
-        camera::adjust_orbit(dyaw, dpitch, ddist);
+        // Free Orbit: orbit and zoom. Jason POV / Close-Up: turn the view (zoom input is ignored there).
+        camera::adjust_view(dyaw, dpitch, dpitch_mouse, ddist);
+    }
+    // Free Orbit: LB + RIGHT stick pans the view right / left / up / down; the camera keeps its
+    // place (VISF+ 2.5.0; LB + left stick in 2.4.0). The right stick alone orbits (above); with
+    // LB held it does nothing else. Not while the move modifier (RB) is held.
+    if pad.connected() && camera::enabled() && camera::mode() == camera::CamMode::Orbit {
+        let (act, mv) = (binds.action_mod_mask(), binds.move_mod_mask());
+        if pad.held(act) && !(mv != 0 && mv != act && pad.held(mv)) {
+            let (rx, ry) = pad.right_stick();
+            if rx != 0.0 || ry != 0.0 {
+                camera::adjust_orbit_look(rx * 1.5 * dt, ry * 1.1 * dt);
+            }
+            // LB + left stick up: a wider field of view; down: a narrower one (VISF+ 2.6.1).
+            // Sideways does nothing. (Pressing the stick in and holding it stays the long orgasm.)
+            let (_, ly) = pad.left_stick();
+            if ly != 0.0 {
+                camera::adjust_orbit_fov(ly * camera::ORBIT_FOV_DEG_PER_S * dt);
+            }
+        }
     }
 
     // Whole-scene positioning on KB+M: Hold `kb_move_mod` + WASD (move), E/Space (up), Q/C (down), Mouse X (rotate).
@@ -2247,7 +3171,7 @@ fn register_switches() {
     use bbc_mods::switches::{Choice, Switch, register, register_choice};
 
     register(Switch {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.enabled",
         label: "Intimacy Framework",
         help: "Enable paired animation framework (F7 after Mandy's sink, F8 replay near Mandy/NPC, [ ] stages, F6 camera, F10 exit).",
@@ -2263,15 +3187,23 @@ fn register_switches() {
         },
     });
     register(Switch {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
+        key: "intimacy.lucia_keep_clothes",
+        label: "Keep Lucia's Clothes and Tattoos",
+        help: "While you play as Lucia: she always wears the outfit saved for her under [Lucia] in intimacy-clothes-saved.txt (chosen with the clothes keys, in a scene or while walking around; keyboard defaults 5, 6, Y, Z), also after loading and restarting. Off: she gets her own clothes and tattoos back.",
+        get: clothes_lucia::enabled,
+        set: clothes_lucia::set_enabled,
+    });
+    register(Switch {
+        group: VISF_MENU_NAME,
         key: "intimacy.escort_dance",
         label: "Pole Dance & Street Twerk (Lucia)",
-        help: "Let Lucia/Mandy/Vicki dance on real stripper poles ([Y/E]) and twerk anywhere on foot (T / LB+D-Pad Down).",
+        help: "Let Lucia/Mandy/Vicki dance on real stripper poles ([Y/E]) and twerk anywhere on foot (T / LB+D-Pad Left).",
         get: escort::enabled,
         set: escort::set_enabled,
     });
     register(Switch {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.escort_solicit",
         label: "Street Escort Solicitation",
         help: "When Lucia twerks outdoors by a road, a passing male NPC driver can pull up, negotiate a rate, drive to a secluded spot, engage in car sex, and pay real Wallet cash.",
@@ -2279,7 +3211,7 @@ fn register_switches() {
         set: escort::set_solicit_enabled,
     });
     register(Switch {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.strip_club_job",
         label: "Strip Club Job (The Jack of Hearts)",
         help: "Let Lucia/Mandy/Vicki clock in at The Jack of Hearts, perform stage pole shifts for live patron crowd tips, invite customers to native VIP lap dances, and offer VISF VIP happy endings for real Wallet cash.",
@@ -2287,7 +3219,7 @@ fn register_switches() {
         set: strip_club::set_enabled,
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.lucia_fappages_mode",
         label: "Lucia Fappages Mode",
         help: "Choose whether Lucia's Fappages app lists her as an escort/dancer taking paying apartment incall clients (earn cash + 3D tips) or hires male escorts (pay cash).",
@@ -2299,7 +3231,7 @@ fn register_switches() {
         set: fappages::set_lucia_fappages_mode_choice,
     });
     register(Switch {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.mandy_sink",
         label: "Mandy Sink Mission Hook",
         help: "Offer to stay with Mandy after fixing her sink (COM_KBOS_NEIGHB) instead of Jason rejecting her.",
@@ -2307,7 +3239,7 @@ fn register_switches() {
         set: mandy_sink::set_trigger_enabled,
     });
     register(Switch {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.mandy_bootycall",
         label: "Mandy Phone Contact (Bootycall)",
         help: "Add Mandy to Jason's native Contacts & WhatUp! apps after Pipework (COM_KBOS_NEIGHB) so you can text her anytime in free-roam.",
@@ -2315,7 +3247,7 @@ fn register_switches() {
         set: phone::set_enabled,
     });
     register(Switch {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.safehouse_interactions",
         label: "Apartment Furniture Prompts",
         help: "Show contextual intimacy prompts on apartment & safehouse beds, couches, chairs, tables, counters, and walls (turn OFF to keep only Spend Time, cars/outdoors, and native bed/couch/TV prompts).",
@@ -2323,7 +3255,7 @@ fn register_switches() {
         set: bootycall::set_safehouse_interactions_enabled,
     });
     register(Switch {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.auto_undress",
         label: "Auto Undress Actors",
         help: "Automatically strip clothing layers defined by each stage, add Mandy's nude body pieces, and restore original outfits on exit.",
@@ -2331,7 +3263,7 @@ fn register_switches() {
         set: |on| AUTO_UNDRESS.store(on, Ordering::Relaxed),
     });
     register(Switch {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.erect_pose",
         label: "Male Genital Rig Posing",
         help: "Pose Jason's embedded MH_C_PenisBase..Tip bones upright during active scenes (Numpad 1/3 adjusts angle live).",
@@ -2339,7 +3271,7 @@ fn register_switches() {
         set: skeleton::set_erect_enabled,
     });
     register(Switch {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.breast_physics",
         label: "Breast Jiggle Physics",
         help: "Real-time 3D spring-damper physics on female SEC_L/R_Full_Breast and SEC_L/R_Mid_Breast bones.",
@@ -2347,7 +3279,7 @@ fn register_switches() {
         set: skeleton::set_breast_physics_enabled,
     });
     register(Switch {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.butt_physics",
         label: "Booty Jiggle Physics",
         help: "Real-time 3D spring-damper physics on female MH_L_Butt, MH_R_Butt, and BM_pelvisRear bones.",
@@ -2355,7 +3287,7 @@ fn register_switches() {
         set: skeleton::set_butt_physics_enabled,
     });
     register(Switch {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.auto_size_align",
         label: "Auto Size & Clip Alignment",
         help: "Live VICBBE/OBody-aware torso/limb clearance, vaginal/oral shaft aiming, and anti-protrusion depth guard.",
@@ -2363,23 +3295,319 @@ fn register_switches() {
         set: skeleton::set_auto_size_align_enabled,
     });
     register(Switch {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.scene_camera",
         label: "Scene Orbit & POV Camera",
-        help: "Allow F6 / L1+R1 / LB+RB to cycle Free Orbit, Jason POV, Mandy POV, and Close-Up camera angles during scenes.",
+        help: "Allow F6 / LB+RB to cycle Free Orbit, Jason POV and Cinematic Close-Up during scenes (in POV and Close-Up the right stick / mouse look around and RT / LT zoom).",
         get: camera::enabled,
         set: camera::set_enabled,
     });
     register(Switch {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.scene_toasts",
         label: "Scene Status Notifications",
         help: "Show on-screen popups when starting a scene or switching stage, camera/POV, speed, or outfit (turn OFF for a clean HUD).",
         get: || SCENE_TOASTS.load(Ordering::Relaxed),
         set: |on| SCENE_TOASTS.store(on, Ordering::Relaxed),
     });
+    // ---- VISF Teleport Edition: built-in voices & orgasm ----
+    voice_pack::load_settings();
     register(Switch {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
+        key: "intimacy.status_box",
+        label: "VISF+ HUD",
+        help: "Small panel at the bottom left: scene status (voice, position, speed, orgasm, dirty talk, buttons), waiting partner, and all mod messages. OFF = GTA's native toasts.",
+        get: hud::enabled,
+        set: hud::set_enabled,
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.hud_auto_hide",
+        label: "HUD Auto-Hide",
+        help: "In a scene the VISF+ panel goes away this long after the last change and comes back with the next one: a new voice, position or girl, the scene start, her orgasm (not a new speed). Messages still show. Off / After 2 s / After 4 s (default) / After 10 s.",
+        values: hud::auto_hide_choice_values,
+        get: hud::auto_hide_choice_get,
+        set: hud::auto_hide_choice_set,
+    });
+    register(Switch {
+        group: VISF_MENU_NAME,
+        key: "intimacy.status_box_above_map",
+        label: "HUD Above Minimap",
+        help: "In scenes: ON moves the HUD up so it never covers the minimap; OFF keeps it in the bottom-left corner.",
+        get: hud::above_map,
+        set: hud::set_above_map,
+    });
+    register(Switch {
+        group: VISF_MENU_NAME,
+        key: "intimacy.native_moans",
+        label: "Native GTA Moans",
+        help: "The characters' own GTA background moans (Jason and her). OFF (default) = only the built-in voices are heard.",
+        get: voice_pack::native_moans_enabled,
+        set: voice_pack::set_native_moans_enabled,
+    });
+    register(Switch {
+        group: VISF_MENU_NAME,
+        key: "intimacy.jason_voice",
+        label: "Jason Voice",
+        help: "Jason's native moans and sighs (only with Native GTA Moans ON). OFF keeps Jason silent.",
+        get: voice_pack::jason_voice_enabled,
+        set: voice_pack::set_jason_voice_enabled,
+    });
+    register(Switch {
+        group: VISF_MENU_NAME,
+        key: "intimacy.voice_variety",
+        label: "Extra Voice Variety",
+        help: "With Native GTA Moans ON: mix the built-in moans into her native moans, plus sighs, double moans and a build-up.",
+        get: voice_pack::variety_enabled,
+        set: voice_pack::set_variety_enabled,
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.companion_talk",
+        label: "Companion Dirty Talk",
+        help: "How often a booked partner who follows you talks dirty, on foot and in the car (rarely: asks you to pull over). 0 = never, 2 = about every 80 s, 4 = very often.",
+        values: voice_pack::talk_choice_values,
+        get: voice_pack::companion_choice_get,
+        set: voice_pack::companion_choice_set,
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.her_auto_orgasm",
+        label: "Her Auto Orgasm",
+        help: "The woman of the scene comes by herself, at random times about this often: Off (default) / About every 1, 2, 5 or 8 min (each time 60-140 % of it). By chance a normal or (4 in 10) a long orgasm, exactly as with the orgasm keys: only once her position has played 15 s, never during another one. An orgasm started with the keys starts the count anew.",
+        values: climax::auto_choice_values,
+        get: climax::auto_choice_get,
+        set: climax::auto_choice_set,
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.extra_orgasms",
+        label: "Extra Girl Orgasms",
+        help: "Extra girls next to a scene (chat reply \"... with extra girls\"): how often one of them has an orgasm of her own, with a clip from the current voice pack. 0 = never, 1 = rare (about every 4 minutes per girl), 4 = very often (about every 30 s).",
+        values: voice_pack::extra_orgasm_choice_values,
+        get: voice_pack::extra_orgasm_choice_get,
+        set: voice_pack::extra_orgasm_choice_set,
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.extra_volume",
+        label: "Extra Girl Volume",
+        help: "How loud the extra girls next to a scene are, in percent of Voice Volume: 20 / 40 / 60 / 80 / 100. Default 40. Their clips come from the folder voices\\generic (moans and orgasm) if it has clips.",
+        values: voice_pack::extra_volume_choice_values,
+        get: voice_pack::extra_volume_choice_get,
+        set: voice_pack::extra_volume_choice_set,
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.talk_frequency",
+        label: "Dirty Talk Frequency",
+        help: "How often she talks during scenes: 0 = never, 2 = normal, 4 = very often (at 4 three of four moan beats bring a phrase, 2 s after the last one ended; never during oral). In a scene LB+View / Alt+P switches it off and on.",
+        values: voice_pack::talk_choice_values,
+        get: voice_pack::talk_choice_get,
+        set: voice_pack::talk_choice_set,
+    });
+    register(Switch {
+        group: VISF_MENU_NAME,
+        key: "intimacy.oral_sounds",
+        label: "Oral Sounds",
+        help: "Oral positions: a looping wet mouth sound in the tempo of the animation (slow / normal / fast). Files: mods\\intimacy\\sounds\\oral.",
+        get: scene_sfx::oral_enabled,
+        set: scene_sfx::set_oral_enabled,
+    });
+    register(Switch {
+        group: VISF_MENU_NAME,
+        key: "intimacy.clap_sounds",
+        label: "Clapping Sounds",
+        help: "Sex positions (missionary, doggy, cowgirl, ...): a looping skin-clapping sound in the tempo of the animation. Files: mods\\intimacy\\sounds\\clap.",
+        get: scene_sfx::clap_enabled,
+        set: scene_sfx::set_clap_enabled,
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.sound_volume",
+        label: "Scene Sound Volume",
+        help: "Volume of the mouth and clapping loops (independent of Voice Volume).",
+        values: scene_sfx::volume_choice_values,
+        get: scene_sfx::volume_choice_get,
+        set: scene_sfx::volume_choice_set,
+    });
+    register(Switch {
+        group: VISF_MENU_NAME,
+        key: "intimacy.distance_volume",
+        label: "Distance Volume",
+        help: "Her voice, her chatter and the scene loops get quieter the further she is from the camera (full volume up to 2 m, half at 4 m, a quarter at 8 m). OFF = always full volume.",
+        get: listener::enabled,
+        set: listener::set_enabled,
+    });
+    register(Switch {
+        group: VISF_MENU_NAME,
+        key: "intimacy.all_animations",
+        label: "All Animations",
+        help: "Every scene plays the positions of ALL packs (bed, couch, chair, table, wall, car), one after the other; it starts with the ones made for the place. Positions made for other furniture may need moving with RB + left stick. OFF = only the pack of the place.",
+        get: || ALL_ANIMATIONS.load(Ordering::Relaxed),
+        set: |on| ALL_ANIMATIONS.store(on, Ordering::Relaxed),
+    });
+    register(Switch {
+        group: VISF_MENU_NAME,
+        key: "intimacy.hud_extended",
+        label: "Extended Info",
+        help: "VISF+ HUD. OFF (default): in a scene Voice, Position, Speed, Orgasm, Girl and Sound (plus keys and messages); outside scenes no panel, only messages. ON: also Dirty talk, Volume, Distance, the playing audio files, and the partner panel outside scenes.",
+        get: hud::extended,
+        set: hud::set_extended,
+    });
+    register(Switch {
+        group: VISF_MENU_NAME,
+        key: "intimacy.phrases_over_moans",
+        label: "Phrases Over Moans",
+        help: "ON (default): in a scene her phrases play on top of her moans, the moaning goes on. OFF: a phrase plays alone and the moaning waits until it is over.",
+        get: voice_pack::phrase_overlay_enabled,
+        set: voice_pack::set_phrase_overlay_enabled,
+    });
+    register(Switch {
+        group: VISF_MENU_NAME,
+        key: "intimacy.phone_auto_close",
+        label: "Phone: Close After Booking",
+        help: "ON (default): after her answer to your booking reply the phone backs out of the chat and is put away by itself (about 2.5 s later). OFF: it stays open until you put it away.",
+        get: phone::auto_close_enabled,
+        set: phone::set_auto_close_enabled,
+    });
+    register(Switch {
+        group: VISF_MENU_NAME,
+        key: "intimacy.smoke_420",
+        label: "420",
+        help: "ON (default): in one of Jason's scenes the joint key (keyboard, default B) switches 420 on: a joint in his right hand, a drag every 5-10 s, smoke breathed out, also in all his next scenes (a new scene lights it by itself). The key again switches 420 off and puts the joint away. OFF: the key does nothing.",
+        get: smoke::enabled,
+        set: smoke::set_enabled,
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.smoke_420_amount",
+        label: "420: Smoke",
+        help: "How much smoke Jason breathes out after a drag: Off / Light / Normal (default) / Thick.",
+        values: smoke::smoke_choice_values,
+        get: smoke::smoke_choice_get,
+        set: smoke::smoke_choice_set,
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.smoke_420_high",
+        label: "420: High",
+        help: "The joint makes Jason high with the game's own intoxication (swaying camera): every drag adds to it, up to the setting (Off / Light / Medium (default) / Strong). Muffled sound and screen effects follow it. Once the joint is put away, all of it wears off within \"420: Wear-off Time\". Off: no high, no effects. Needs ViceHook.",
+        values: smoke::high_choice_values,
+        get: smoke::high_choice_get,
+        set: smoke::high_choice_set,
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.smoke_420_screen",
+        label: "420: Screen Effects",
+        help: "The mod's own picture effects while Jason is high: a colour haze over the picture, a dark frame that breathes, rings of light that run outwards. Off / Light / Medium (default) / Strong. They come in with the drags, are as strong as the high and are gone with it. Works at once.",
+        values: smoke::screen_choice_values,
+        get: smoke::screen_choice_get,
+        set: smoke::screen_choice_set,
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.smoke_420_colours",
+        label: "420: Screen Colours",
+        help: "The colours of \"420: Screen Effects\": Rainbow (default; slowly goes around all colours) / Green Haze / Purple Haze / Warm Glow. Works at once.",
+        values: smoke::colour_choice_values,
+        get: smoke::colour_choice_get,
+        set: smoke::colour_choice_set,
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.smoke_420_fade",
+        label: "420: Wear-off Time",
+        help: "Once the joint is put away (or the scene ends), ALL effects of the high fade evenly and are completely gone after this time: the swaying camera, the muffled sound, the screen effects. 30 s / 45 s (default) / 60 s.",
+        values: smoke::fade_choice_values,
+        get: smoke::fade_choice_get,
+        set: smoke::fade_choice_set,
+    });
+    register(Switch {
+        group: VISF_MENU_NAME,
+        key: "intimacy.smoke_420_screen_fx",
+        label: "420: Game Screen Effect",
+        help: "ON (default): while Jason is high the game's own weed picture effect (washed-out colours, bloom) is asked for as well. The game only shows it where no area or weather effect of its own is active, which is rare - \"420: Screen Effects\" are the ones you always see.",
+        get: smoke::visual_enabled,
+        set: smoke::set_visual_enabled,
+    });
+    register(Switch {
+        group: VISF_MENU_NAME,
+        key: "intimacy.voice_click_filter",
+        label: "Voice Click Filter",
+        help: "OFF (default): the voice packs and sounds play exactly as their files are. ON: clicks and crackle inside a file (single samples that stick out, harsh crackle bursts) are smoothed while it plays; clean sound is left alone. Try it if her voice, the chatter or the moans crackle. Takes effect with the next clip.",
+        get: voice_pack::declick_enabled,
+        set: voice_pack::set_declick_enabled,
+    });
+    register(Switch {
+        group: VISF_MENU_NAME,
+        key: "intimacy.smoke_420_muffled",
+        label: "420: Muffled Sound",
+        help: "ON (default): while Jason is high the mod's own sounds (her voice, the loops, the extra girls) sound muffled, slightly bassy and quieter, as strong as the high is.",
+        get: smoke::muffle_enabled,
+        set: smoke::set_muffle_enabled,
+    });
+    register(Switch {
+        group: VISF_MENU_NAME,
+        key: "intimacy.smoke_420_turned",
+        label: "420: Turn Joint Around",
+        help: "Turn this on if the joint sits in his hand the wrong way round (burning end at his mouth). Works at once, also while he holds it.",
+        get: smoke::turned,
+        set: smoke::set_turned,
+    });
+    register(Switch {
+        group: VISF_MENU_NAME,
+        key: "intimacy.club_dancers",
+        label: "Club Dancers",
+        help: "Scenes at a strip club (Jack of Hearts, Delights, NINE1NINE): after 30-120 s, 2-3 dancers walk over and dance next to you. Needs ViceHook (comes with Kerosene).",
+        get: club_dancers::enabled,
+        set: club_dancers::set_enabled,
+    });
+    register(Switch {
+        group: VISF_MENU_NAME,
+        key: "intimacy.personal_naming",
+        label: "Personal Naming",
+        help: "Adds voice folders whose name contains \"Personal\" (your own packs; none is shipped any more) to Partner Voice, Auto and LB+A / Alt+V cycling. OFF by default.",
+        get: voice_pack::personal_enabled,
+        set: voice_pack::set_personal_enabled,
+    });
+    register(Switch {
+        group: VISF_MENU_NAME,
+        key: "intimacy.orgasm_hint",
+        label: "Button Hint Toast (HUD off)",
+        help: "Only with VISF+ HUD off: show the orgasm and voice buttons as a toast when a scene starts.",
+        get: || ORGASM_HINT.load(Ordering::Relaxed),
+        set: |on| ORGASM_HINT.store(on, Ordering::Relaxed),
+    });
+    register(Switch {
+        group: VISF_MENU_NAME,
+        key: "intimacy.secret_voice",
+        label: "Secret Girl Voice",
+        help: "Adds your own voice folders whose name starts with \"Secret Girl\" to Partner Voice, Auto and LB+A / Alt+V cycling. OFF by default.",
+        get: voice_pack::secret_enabled,
+        set: voice_pack::set_secret_enabled,
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.partner_voice",
+        label: "Partner Voice",
+        help: "Built-in voice for her moans, phrases and orgasms (in a scene: LB+A / Alt+V cycles). Auto gives every woman her own fixed voice.",
+        values: voice_pack::voice_choice_values,
+        get: voice_pack::voice_choice_get,
+        set: voice_pack::voice_choice_set,
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.voice_volume",
+        label: "Voice Volume",
+        help: "Volume of the built-in moans, phrases and orgasm sounds (native GTA voices follow the game volume).",
+        values: voice_pack::volume_choice_values,
+        get: voice_pack::volume_choice_get,
+        set: voice_pack::volume_choice_set,
+    });
+    register(Switch {
+        group: VISF_MENU_NAME,
         key: "intimacy.flirt",
         label: "Club & Street Flirting (Jason)",
         help: "Show native Flirt prompts on women in Vice City clubs & on the streets — smooth or bold lines with real rejection odds; take her home if she's into you!",
@@ -2387,7 +3615,7 @@ fn register_switches() {
         set: |on| flirt::set_enabled(on),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.flirt_difficulty",
         label: "Flirt Rejection Chance",
         help: "Adjust how often club & street women reject Jason's flirting (Pester dating app matches NEVER reject).",
@@ -2396,7 +3624,7 @@ fn register_switches() {
         set: |i| flirt::set_difficulty_idx(i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.rumble_level",
         label: "Controller Rumble",
         help: "Vibration strength (Off / Low / Medium / High) for thrust impacts, scene start, stage switches, and Flirt accepts across DualSense, Xbox, and Bluetooth controllers.",
@@ -2405,7 +3633,7 @@ fn register_switches() {
         set: |i| RUMBLE_CHOICE.store(i.min(RUMBLE_NAMES.len() - 1), Ordering::Release),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.dismiss_all_followers",
         label: "Dismiss All Followers",
         help: "Immediately dismiss your active companion and remove ALL NPC followers from the player's group.",
@@ -2424,7 +3652,7 @@ fn register_switches() {
         },
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.ds_haptics",
         label: "DualSense HD Haptics",
         help: "Strength of 48 kHz DualSense USB voice-coil haptic feedback synced to scene rhythm and stage transitions.",
@@ -2436,7 +3664,7 @@ fn register_switches() {
         },
     });
     register(Switch {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.ds_triggers",
         label: "DualSense Adaptive Triggers",
         help: "Drives L2/R2 adaptive trigger feedback during active Intimacy scenes on PlayStation DualSense controllers.",
@@ -2449,7 +3677,7 @@ fn register_switches() {
         },
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.pack",
         label: "Animation Pack",
         help: "Choose which drop-in animation pack from mods/intimacy/packs/ plays when a scene starts.",
@@ -2464,10 +3692,12 @@ fn register_switches() {
         set: |i| {
             SELECTED_PACK.store(i, Ordering::Relaxed);
             SELECTED_STAGE.store(0, Ordering::Relaxed);
+            // A pack picked here wins over the automatic choice (also over Lucia's own packs).
+            PACK_MANUALLY_SELECTED.store(true, Ordering::Relaxed);
         },
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.device_view",
         label: "Show Keybinds",
         help: "Shows only keyboard & mouse binds or only controller binds. Does not change presets or intimacy-keys.ini.",
@@ -2476,10 +3706,10 @@ fn register_switches() {
         set: device_view_set,
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.key_preset",
         label: "KB+M Preset",
-        help: "Switch all VISF keyboard & mouse binds at once (Default Full KB, TKL/60% without Numpad, VODKA-Safe without F7/F10, or Custom in intimacy-keys.ini / BBC Mod Manager).",
+        help: "Switch all VISF+ keyboard & mouse binds at once (Default Full KB, TKL/60% without Numpad, VODKA-Safe without F7/F10, or Custom in intimacy-keys.ini / BBC Mod Manager).",
         values: || vec![
             keybinds::Preset::Default.label().to_owned(),
             keybinds::Preset::Tkl.label().to_owned(),
@@ -2491,10 +3721,10 @@ fn register_switches() {
         set: |i| keybinds::apply_preset(keybinds::Preset::from_choice_idx(i)),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.controller_swap",
         label: "Controller Preset",
-        help: "Switch all VISF controller binds at once (Standard L1/LB Actions & R1/RB Move, Swapped R1/RB Actions & L1/LB Move, or Custom in BBC Mod Manager). Supports Xbox and PlayStation DualSense.",
+        help: "Switch all VISF+ controller binds at once (Standard LB Actions / RB Move, Swapped RB Actions / LB Move, or Custom in BBC Mod Manager).",
         values: || vec![
             "Standard (L1/LB Actions / R1/RB Move)".to_owned(),
             "Swapped (R1/RB Actions / L1/LB Move)".to_owned(),
@@ -2512,7 +3742,7 @@ fn register_switches() {
         },
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.pad_spend_time",
         label: "Pad: Spend Time (Partner)",
         help: "Optional custom controller combo for 'Spend Time With Mandy / Escort' at a safehouse.",
@@ -2521,7 +3751,7 @@ fn register_switches() {
         set: |i| keybinds::pad_choice_set(keybinds::PadAction::SpendTime, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.pad_send_home",
         label: "Pad: Dismiss Partner",
         help: "Optional custom controller combo to Send Mandy / Escort Home anytime during a hangout.",
@@ -2530,16 +3760,34 @@ fn register_switches() {
         set: |i| keybinds::pad_choice_set(keybinds::PadAction::SendHome, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
+        key: "intimacy.pad_pair_toggle",
+        label: "Pad: Invite Boy / Stop Intimacy",
+        help: "Near an extra dancer, invite a Fappages partner or release her. Only in free roam. Default X.",
+        values: || keybinds::pad_choice_values(keybinds::PadAction::PairToggle),
+        get: || keybinds::pad_choice_get(keybinds::PadAction::PairToggle),
+        set: |i| keybinds::pad_choice_set(keybinds::PadAction::PairToggle, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.pad_pair_edit",
+        label: "Pad: Edit Extra Pair",
+        help: "Edit the nearby pair. End Scene leaves editing and both continue.",
+        values: || keybinds::pad_choice_values(keybinds::PadAction::PairEdit),
+        get: || keybinds::pad_choice_get(keybinds::PadAction::PairEdit),
+        set: |i| keybinds::pad_choice_set(keybinds::PadAction::PairEdit, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
         key: "intimacy.pad_quick_start",
         label: "Pad: Quick Start",
-        help: "Controller combo to quick-start or replay a scene near Mandy or an escort (saved in intimacy-keys.ini).",
+        help: "Controller combo that starts a scene with the nearest NPC around you (within 25 m), after any scene and in any situation; a booked partner is preferred only when she is about as near (saved in intimacy-keys.ini).",
         values: || keybinds::pad_choice_values(keybinds::PadAction::QuickStart),
         get: || keybinds::pad_choice_get(keybinds::PadAction::QuickStart),
         set: |i| keybinds::pad_choice_set(keybinds::PadAction::QuickStart, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.pad_end_scene",
         label: "Pad: End Scene",
         help: "Controller combo to end an active scene and restore outfits & camera.",
@@ -2548,7 +3796,7 @@ fn register_switches() {
         set: |i| keybinds::pad_choice_set(keybinds::PadAction::EndScene, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.pad_open_modal",
         label: "Pad: Choice Dialog",
         help: "Optional controller combo to open the native Choice Dialog.",
@@ -2557,7 +3805,7 @@ fn register_switches() {
         set: |i| keybinds::pad_choice_set(keybinds::PadAction::OpenModal, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.pad_next_stage",
         label: "Pad: Next Stage",
         help: "Controller combo to advance to the next animation stage.",
@@ -2566,7 +3814,7 @@ fn register_switches() {
         set: |i| keybinds::pad_choice_set(keybinds::PadAction::NextStage, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.pad_prev_stage",
         label: "Pad: Previous Stage",
         help: "Controller combo to go back to the previous animation stage.",
@@ -2575,7 +3823,7 @@ fn register_switches() {
         set: |i| keybinds::pad_choice_set(keybinds::PadAction::PrevStage, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.pad_speed_up",
         label: "Pad: Speed Up",
         help: "Controller combo to increase scene playback speed.",
@@ -2584,7 +3832,7 @@ fn register_switches() {
         set: |i| keybinds::pad_choice_set(keybinds::PadAction::SpeedUp, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.pad_speed_down",
         label: "Pad: Speed Down",
         help: "Controller combo to decrease scene playback speed.",
@@ -2593,7 +3841,7 @@ fn register_switches() {
         set: |i| keybinds::pad_choice_set(keybinds::PadAction::SpeedDown, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.pad_cycle_camera",
         label: "Pad: Cycle Camera",
         help: "Controller combo to cycle Orbit / POV / Close-Up camera angles.",
@@ -2602,7 +3850,124 @@ fn register_switches() {
         set: |i| keybinds::pad_choice_set(keybinds::PadAction::CycleCamera, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
+        key: "intimacy.pad_teleport_to_partner",
+        label: "Pad: Teleport To Partner",
+        help: "Free-roam: teleport next to a booked Fappages / Pester / Mandy partner waiting at her pickup spot (on foot).",
+        values: || keybinds::pad_choice_values(keybinds::PadAction::TeleportToPartner),
+        get: || keybinds::pad_choice_get(keybinds::PadAction::TeleportToPartner),
+        set: |i| keybinds::pad_choice_set(keybinds::PadAction::TeleportToPartner, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.pad_call_here",
+        label: "Pad: Bring Partner Here ($150)",
+        help: "Free-roam: a booked partner who waits at her pickup spot is dropped off near you for $150 and walks over.",
+        values: || keybinds::pad_choice_values(keybinds::PadAction::CallHere),
+        get: || keybinds::pad_choice_get(keybinds::PadAction::CallHere),
+        set: |i| keybinds::pad_choice_set(keybinds::PadAction::CallHere, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.pad_orgasm",
+        label: "Pad: Orgasm",
+        help: "In a scene, once the position has played 15 s: she comes (runs by itself, then the position continues).",
+        values: || keybinds::pad_choice_values(keybinds::PadAction::Orgasm),
+        get: || keybinds::pad_choice_get(keybinds::PadAction::Orgasm),
+        set: |i| keybinds::pad_choice_set(keybinds::PadAction::Orgasm, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.pad_long_orgasm",
+        label: "Pad: Long Orgasm (hold)",
+        help: "In a scene, once the position has played 15 s: hold this combo for 0.7 s and she comes long (a clip of her longOrgasm folder, or her longest orgasm clip).",
+        values: || keybinds::pad_choice_values(keybinds::PadAction::LongOrgasm),
+        get: || keybinds::pad_choice_get(keybinds::PadAction::LongOrgasm),
+        set: |i| keybinds::pad_choice_set(keybinds::PadAction::LongOrgasm, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.pad_cycle_voice",
+        label: "Pad: Next Voice",
+        help: "In a scene: switch her to the next built-in voice.",
+        values: || keybinds::pad_choice_values(keybinds::PadAction::CycleVoice),
+        get: || keybinds::pad_choice_get(keybinds::PadAction::CycleVoice),
+        set: |i| keybinds::pad_choice_set(keybinds::PadAction::CycleVoice, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.pad_next_girl",
+        label: "Pad: Next Girl",
+        help: "In a scene: only the woman you are with turns into a random other girl: one of the Fappages roster (Vicki is one of them) or Lucia. A position change on the same combo is switched off.",
+        values: || keybinds::pad_choice_values(keybinds::PadAction::NextGirl),
+        get: || keybinds::pad_choice_get(keybinds::PadAction::NextGirl),
+        set: |i| keybinds::pad_choice_set(keybinds::PadAction::NextGirl, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.pad_next_extras",
+        label: "Pad: Next Extra Girls",
+        help: "In a scene: only the extra girls around the scene turn into random other girls (Fappages roster with Vicki, or Lucia), one after the other. A position change on the same combo is switched off.",
+        values: || keybinds::pad_choice_values(keybinds::PadAction::NextExtras),
+        get: || keybinds::pad_choice_get(keybinds::PadAction::NextExtras),
+        set: |i| keybinds::pad_choice_set(keybinds::PadAction::NextExtras, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.pad_clothes_top",
+        label: "Pad: Her Top",
+        help: "In a scene: her next top (off, as before, intimacy-clothes.txt), by chance. Default RB+Y. If you pick a combo another action has, both happen.",
+        values: || keybinds::pad_choice_values(keybinds::PadAction::ClothesTop),
+        get: || keybinds::pad_choice_get(keybinds::PadAction::ClothesTop),
+        set: |i| keybinds::pad_choice_set(keybinds::PadAction::ClothesTop, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.pad_clothes_bottom",
+        label: "Pad: Her Bottom",
+        help: "In a scene: her next pants, skirt or panties, by chance. Default RB+A.",
+        values: || keybinds::pad_choice_values(keybinds::PadAction::ClothesBottom),
+        get: || keybinds::pad_choice_get(keybinds::PadAction::ClothesBottom),
+        set: |i| keybinds::pad_choice_set(keybinds::PadAction::ClothesBottom, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.pad_clothes_shoes",
+        label: "Pad: Her Shoes",
+        help: "In a scene: her next shoes, by chance. Default RB+X.",
+        values: || keybinds::pad_choice_values(keybinds::PadAction::ClothesShoes),
+        get: || keybinds::pad_choice_get(keybinds::PadAction::ClothesShoes),
+        set: |i| keybinds::pad_choice_set(keybinds::PadAction::ClothesShoes, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.pad_clothes_tattoos",
+        label: "Pad: Her Tattoos",
+        help: "In a scene: her next set of tattoos, by chance. Default RB+B.",
+        values: || keybinds::pad_choice_values(keybinds::PadAction::ClothesTattoos),
+        get: || keybinds::pad_choice_get(keybinds::PadAction::ClothesTattoos),
+        set: |i| keybinds::pad_choice_set(keybinds::PadAction::ClothesTattoos, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.pad_clothes_delete",
+        label: "Pad: Delete This Piece",
+        help: "In a scene: the piece the last clothes combo brought leaves intimacy-clothes.txt for good. Asks first: press twice. Default RB+LT.",
+        values: || keybinds::pad_choice_values(keybinds::PadAction::ClothesDelete),
+        get: || keybinds::pad_choice_get(keybinds::PadAction::ClothesDelete),
+        set: |i| keybinds::pad_choice_set(keybinds::PadAction::ClothesDelete, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.pad_toggle_talk",
+        label: "Pad: Dirty Talk On/Off",
+        help: "In a scene: turn her phrases on or off (same as the Dirty Talk switch).",
+        values: || keybinds::pad_choice_values(keybinds::PadAction::ToggleTalk),
+        get: || keybinds::pad_choice_get(keybinds::PadAction::ToggleTalk),
+        set: |i| keybinds::pad_choice_set(keybinds::PadAction::ToggleTalk, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
         key: "intimacy.pad_cycle_outfit",
         label: "Pad: Cycle Outfit",
         help: "Controller combo to cycle Bikini / Top Off / Full Nude / Original Outfits.",
@@ -2611,7 +3976,7 @@ fn register_switches() {
         set: |i| keybinds::pad_choice_set(keybinds::PadAction::CycleOutfit, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.pad_next_pack",
         label: "Pad: Next Pack",
         help: "Controller combo to jump to the next animation pack mid-scene.",
@@ -2620,7 +3985,7 @@ fn register_switches() {
         set: |i| keybinds::pad_choice_set(keybinds::PadAction::NextPack, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.pad_prev_pack",
         label: "Pad: Previous Pack",
         help: "Controller combo to jump to the previous animation pack mid-scene.",
@@ -2629,7 +3994,7 @@ fn register_switches() {
         set: |i| keybinds::pad_choice_set(keybinds::PadAction::PrevPack, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.pad_move_mod",
         label: "Pad: Move Scene (Hold)",
         help: "Controller button held with sticks/D-pad to move, lift, and rotate the whole scene.",
@@ -2638,7 +4003,7 @@ fn register_switches() {
         set: |i| keybinds::pad_choice_set(keybinds::PadAction::MoveMod, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.key_spend_time",
         label: "KB+M: Spend Time (Partner)",
         help: "Native keycap KB+M bind (e.g. Game Prompt F, E, Ctrl+E, Q+E) for 'Spend Time With Mandy / Escort' at a safehouse.",
@@ -2647,7 +4012,7 @@ fn register_switches() {
         set: |i| keybinds::choice_set(keybinds::Action::SpendTime, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.key_send_home",
         label: "KB+M: Dismiss Partner",
         help: "Native keycap KB+M bind (e.g. Game Prompt Space, Ctrl+R, Shift+R, Q+R) to Send Mandy / Escort Home.",
@@ -2656,7 +4021,7 @@ fn register_switches() {
         set: |i| keybinds::choice_set(keybinds::Action::SendHome, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.key_quick_start",
         label: "KB+M: Quick Start",
         help: "KB+M key, combo, or mouse button to quick-start or replay a scene near Mandy or an escort (saved in intimacy-keys.ini).",
@@ -2665,7 +4030,7 @@ fn register_switches() {
         set: |i| keybinds::choice_set(keybinds::Action::QuickStart, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.key_end_scene",
         label: "KB+M: End Scene",
         help: "KB+M key, combo, or mouse button to end an active scene and restore outfits & camera.",
@@ -2674,7 +4039,7 @@ fn register_switches() {
         set: |i| keybinds::choice_set(keybinds::Action::EndScene, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.key_open_modal",
         label: "KB+M: Choice Dialog",
         help: "KB+M key or combo to open the native Choice Dialog (saved in intimacy-keys.ini).",
@@ -2683,7 +4048,7 @@ fn register_switches() {
         set: |i| keybinds::choice_set(keybinds::Action::OpenModal, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.key_next_stage",
         label: "KB+M: Next Stage",
         help: "KB+M key, combo, mouse button, or scroll wheel to advance to the next animation stage.",
@@ -2692,7 +4057,7 @@ fn register_switches() {
         set: |i| keybinds::choice_set(keybinds::Action::NextStage, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.key_prev_stage",
         label: "KB+M: Previous Stage",
         help: "KB+M key, combo, mouse button, or scroll wheel to go back to the previous animation stage.",
@@ -2701,7 +4066,7 @@ fn register_switches() {
         set: |i| keybinds::choice_set(keybinds::Action::PrevStage, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.key_speed_up",
         label: "KB+M: Speed Up",
         help: "KB+M key, combo, or scroll wheel to increase scene playback speed.",
@@ -2710,7 +4075,7 @@ fn register_switches() {
         set: |i| keybinds::choice_set(keybinds::Action::SpeedUp, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.key_speed_down",
         label: "KB+M: Speed Down",
         help: "KB+M key, combo, or scroll wheel to decrease scene playback speed.",
@@ -2719,7 +4084,7 @@ fn register_switches() {
         set: |i| keybinds::choice_set(keybinds::Action::SpeedDown, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.key_cycle_camera",
         label: "KB+M: Cycle Camera",
         help: "KB+M key, combo, or mouse button to cycle Orbit / POV / Close-Up camera angles.",
@@ -2728,7 +4093,251 @@ fn register_switches() {
         set: |i| keybinds::choice_set(keybinds::Action::CycleCamera, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_teleport_to_partner",
+        label: "KB+M: Teleport To Partner",
+        help: "Free-roam: teleport next to a booked Fappages / Pester / Mandy partner waiting at her pickup spot (on foot).",
+        values: || keybinds::choice_values(keybinds::Action::TeleportToPartner),
+        get: || keybinds::choice_get(keybinds::Action::TeleportToPartner),
+        set: |i| keybinds::choice_set(keybinds::Action::TeleportToPartner, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_call_here",
+        label: "KB+M: Bring Partner Here ($150)",
+        help: "Free-roam: a booked partner who waits at her pickup spot is dropped off near you for $150 and walks over.",
+        values: || keybinds::choice_values(keybinds::Action::CallHere),
+        get: || keybinds::choice_get(keybinds::Action::CallHere),
+        set: |i| keybinds::choice_set(keybinds::Action::CallHere, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_orgasm",
+        label: "KB+M: Orgasm",
+        help: "In a scene, once the position has played 15 s: she comes (runs by itself, then the position continues).",
+        values: || keybinds::choice_values(keybinds::Action::Orgasm),
+        get: || keybinds::choice_get(keybinds::Action::Orgasm),
+        set: |i| keybinds::choice_set(keybinds::Action::Orgasm, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_long_orgasm",
+        label: "KB+M: Long Orgasm",
+        help: "In a scene, once the position has played 15 s: she comes long (a clip of her longOrgasm folder, or her longest orgasm clip).",
+        values: || keybinds::choice_values(keybinds::Action::LongOrgasm),
+        get: || keybinds::choice_get(keybinds::Action::LongOrgasm),
+        set: |i| keybinds::choice_set(keybinds::Action::LongOrgasm, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_clothes_toggle",
+        label: "KB+M: Her Clothes On / Off",
+        help: "In a scene: one press puts the clothes back on the woman you are with (only her: you and the girls around stay as you are), the next takes them off again. While they are on, a new position or a change of girl does not undress her. Default 7.",
+        values: || keybinds::choice_values(keybinds::Action::ClothesToggle),
+        get: || keybinds::choice_get(keybinds::Action::ClothesToggle),
+        set: |i| keybinds::choice_set(keybinds::Action::ClothesToggle, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_flashlight",
+        label: "KB+M: Flashlight",
+        help: "In a scene: a light from the camera onto what you look at (no lamp to be seen). Each press: Off -> 30% -> 60% -> 100% -> Off. It goes out when the scene ends. Needs ViceHook (Kerosene). Default 8.",
+        values: || keybinds::choice_values(keybinds::Action::Flashlight),
+        get: || keybinds::choice_get(keybinds::Action::Flashlight),
+        set: |i| keybinds::choice_set(keybinds::Action::Flashlight, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_flashlight_warmth",
+        label: "KB+M: Flashlight Colour",
+        help: "In a scene: the flashlight's colour warmth, one step per press: Neutral (5000 K) -> Warm (3500 K) -> Very Warm (2700 K) -> Cool (6500 K). Default 9.",
+        values: || keybinds::choice_values(keybinds::Action::FlashlightWarmth),
+        get: || keybinds::choice_get(keybinds::Action::FlashlightWarmth),
+        set: |i| keybinds::choice_set(keybinds::Action::FlashlightWarmth, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_clothes_top",
+        label: "KB+M: Her Top",
+        help: "In a scene, or anywhere while you play as Lucia: her next top, bra or dress: off -> as before -> the entries under [Tops] in intimacy-clothes.txt (next to the game, edit it with any text editor). Press twice quickly for the one before. Default 5.",
+        values: || keybinds::choice_values(keybinds::Action::ClothesTop),
+        get: || keybinds::choice_get(keybinds::Action::ClothesTop),
+        set: |i| keybinds::choice_set(keybinds::Action::ClothesTop, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_clothes_bottom",
+        label: "KB+M: Her Bottom",
+        help: "In a scene, or anywhere while you play as Lucia: her next pants, skirt or panties: a random entry under [Bottoms] in intimacy-clothes.txt, none twice before all were there. Press twice quickly to go back (the last pieces, her own, off). Default 6.",
+        values: || keybinds::choice_values(keybinds::Action::ClothesBottom),
+        get: || keybinds::choice_get(keybinds::Action::ClothesBottom),
+        set: |i| keybinds::choice_set(keybinds::Action::ClothesBottom, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_clothes_shoes",
+        label: "KB+M: Her Shoes",
+        help: "In a scene, or anywhere while you play as Lucia: her next shoes, heels or boots: a random entry under [Shoes] in intimacy-clothes.txt, none twice before all were there. Press twice quickly to go back (the last pieces, her own, off). Default Y.",
+        values: || keybinds::choice_values(keybinds::Action::ClothesShoes),
+        get: || keybinds::choice_get(keybinds::Action::ClothesShoes),
+        set: |i| keybinds::choice_set(keybinds::Action::ClothesShoes, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_clothes_tattoos",
+        label: "KB+M: Her Tattoos",
+        help: "In a scene, or anywhere while you play as Lucia: her next set of tattoos (all of them at once): a random entry under [Tattoos] in intimacy-clothes.txt, none twice before all were there. Press twice quickly to go back (the last pieces, her own, off). Default Z.",
+        values: || keybinds::choice_values(keybinds::Action::ClothesTattoos),
+        get: || keybinds::choice_get(keybinds::Action::ClothesTattoos),
+        set: |i| keybinds::choice_set(keybinds::Action::ClothesTattoos, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_clothes_delete",
+        label: "KB+M: Delete This Piece",
+        help: "Takes the piece (or tattoo set) the last clothes key brought out of intimacy-clothes.txt, so that it never comes again. Asks first: press twice. The line is kept in intimacy-clothes-deleted.txt. Default Delete.",
+        values: || keybinds::choice_values(keybinds::Action::ClothesDelete),
+        get: || keybinds::choice_get(keybinds::Action::ClothesDelete),
+        set: |i| keybinds::choice_set(keybinds::Action::ClothesDelete, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.flashlight_colour",
+        label: "Flashlight Colour",
+        help: "The colour warmth of the scene flashlight (also with its key, default 9): Neutral (5000 K, default) / Warm (3500 K) / Very Warm (2700 K) / Cool (6500 K).",
+        values: flashlight::warmth_choice_values,
+        get: flashlight::warmth_choice_get,
+        set: flashlight::warmth_choice_set,
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.flashlight_power",
+        label: "Flashlight Power",
+        help: "How strong the scene flashlight is at every step (30 / 60 / 100%): Low (half), Normal (default) or High (double). For places where it is too weak or too strong.",
+        values: flashlight::power_choice_values,
+        get: flashlight::power_choice_get,
+        set: flashlight::power_choice_set,
+    });
+
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_call_girl",
+        label: "KB+M: Call Extra Girl",
+        help: "In one of Jason's scenes with a booked partner: one more girl of the Fappages roster comes over, undresses and pleasures herself next to the scene (moans, now and then an orgasm). Every press brings one more, five at most. Default 1.",
+        values: || keybinds::choice_values(keybinds::Action::CallGirl),
+        get: || keybinds::choice_get(keybinds::Action::CallGirl),
+        set: |i| keybinds::choice_set(keybinds::Action::CallGirl, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_smoke",
+        label: "KB+M: Joint (420)",
+        help: "In one of Jason's scenes: a joint in his right hand, or away with it. Default B. Needs the 420 switch.",
+        values: || keybinds::choice_values(keybinds::Action::Smoke),
+        get: || keybinds::choice_get(keybinds::Action::Smoke),
+        set: |i| keybinds::choice_set(keybinds::Action::Smoke, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_speed_fine_up",
+        label: "KB+M: Speed +0.1",
+        help: "In a scene: animation speed up in a fine step of 0.1 (the usual speed keys step 0.2). Default U.",
+        values: || keybinds::choice_values(keybinds::Action::SpeedFineUp),
+        get: || keybinds::choice_get(keybinds::Action::SpeedFineUp),
+        set: |i| keybinds::choice_set(keybinds::Action::SpeedFineUp, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_speed_fine_down",
+        label: "KB+M: Speed -0.1",
+        help: "In a scene: animation speed down in a fine step of 0.1. Default T.",
+        values: || keybinds::choice_values(keybinds::Action::SpeedFineDown),
+        get: || keybinds::choice_get(keybinds::Action::SpeedFineDown),
+        set: |i| keybinds::choice_set(keybinds::Action::SpeedFineDown, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_cycle_voice",
+        label: "KB+M: Next Voice",
+        help: "In a scene: switch her to the next built-in voice.",
+        values: || keybinds::choice_values(keybinds::Action::CycleVoice),
+        get: || keybinds::choice_get(keybinds::Action::CycleVoice),
+        set: |i| keybinds::choice_set(keybinds::Action::CycleVoice, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_toggle_sounds",
+        label: "KB+M: Scene Sounds On/Off",
+        help: "In a scene: the mouth / clapping loop of the running position off and on.",
+        values: || keybinds::choice_values(keybinds::Action::ToggleSounds),
+        get: || keybinds::choice_get(keybinds::Action::ToggleSounds),
+        set: |i| keybinds::choice_set(keybinds::Action::ToggleSounds, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_sound_faster",
+        label: "KB+M: Sound Tempo Up",
+        help: "In a scene: the loop one tempo folder faster (veryslow > slow > normal > fast); the animation speed stays.",
+        values: || keybinds::choice_values(keybinds::Action::SoundFaster),
+        get: || keybinds::choice_get(keybinds::Action::SoundFaster),
+        set: |i| keybinds::choice_set(keybinds::Action::SoundFaster, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_sound_slower",
+        label: "KB+M: Sound Tempo Down",
+        help: "In a scene: the loop one tempo folder slower; the animation speed stays.",
+        values: || keybinds::choice_values(keybinds::Action::SoundSlower),
+        get: || keybinds::choice_get(keybinds::Action::SoundSlower),
+        set: |i| keybinds::choice_set(keybinds::Action::SoundSlower, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_next_girl",
+        label: "KB+M: Next Girl",
+        help: "In a scene: only the woman you are with turns into a random other girl: one of the Fappages roster (Vicki is one of them) or Lucia.",
+        values: || keybinds::choice_values(keybinds::Action::NextGirl),
+        get: || keybinds::choice_get(keybinds::Action::NextGirl),
+        set: |i| keybinds::choice_set(keybinds::Action::NextGirl, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_girl_lucia",
+        label: "KB+M: Partner = Lucia",
+        help: "In a scene: the woman you are with turns into Lucia. She gets the hair, tattoos and clothes Lucia has in your story (copied whenever you play as Lucia); until then the default look of her model. Default 3.",
+        values: || keybinds::choice_values(keybinds::Action::GirlLucia),
+        get: || keybinds::choice_get(keybinds::Action::GirlLucia),
+        set: |i| keybinds::choice_set(keybinds::Action::GirlLucia, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_girl_vicki",
+        label: "KB+M: Partner = Vicki",
+        help: "In a scene: the woman you are with turns into Vicki, and the Partner Voice becomes the first voice folder with \"Vicki\" in its name. Default 4.",
+        values: || keybinds::choice_values(keybinds::Action::GirlVicki),
+        get: || keybinds::choice_get(keybinds::Action::GirlVicki),
+        set: |i| keybinds::choice_set(keybinds::Action::GirlVicki, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_next_extras",
+        label: "KB+M: Next Extra Girls",
+        help: "In a scene: only the extra girls around the scene turn into random other girls (Fappages roster with Vicki, or Lucia), one after the other. Default 2.",
+        values: || keybinds::choice_values(keybinds::Action::NextExtras),
+        get: || keybinds::choice_get(keybinds::Action::NextExtras),
+        set: |i| keybinds::choice_set(keybinds::Action::NextExtras, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
+        key: "intimacy.key_toggle_talk",
+        label: "KB+M: Dirty Talk On/Off",
+        help: "In a scene: turn her phrases on or off (same as the Dirty Talk switch).",
+        values: || keybinds::choice_values(keybinds::Action::ToggleTalk),
+        get: || keybinds::choice_get(keybinds::Action::ToggleTalk),
+        set: |i| keybinds::choice_set(keybinds::Action::ToggleTalk, i),
+    });
+    register_choice(Choice {
+        group: VISF_MENU_NAME,
         key: "intimacy.key_cycle_outfit",
         label: "KB+M: Cycle Outfit",
         help: "KB+M key, combo, or mouse button to cycle Bikini / Top Off / Full Nude / Original Outfits.",
@@ -2737,7 +4346,7 @@ fn register_switches() {
         set: |i| keybinds::choice_set(keybinds::Action::CycleOutfit, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.key_next_pack",
         label: "KB+M: Next Pack",
         help: "KB+M key, combo, or mouse button to jump to the next animation pack mid-scene.",
@@ -2746,7 +4355,7 @@ fn register_switches() {
         set: |i| keybinds::choice_set(keybinds::Action::NextPack, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.key_prev_pack",
         label: "KB+M: Previous Pack",
         help: "KB+M key, combo, or mouse button to jump to the previous animation pack mid-scene.",
@@ -2755,7 +4364,7 @@ fn register_switches() {
         set: |i| keybinds::choice_set(keybinds::Action::PrevPack, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.key_move_mod",
         label: "KB+M: Move Scene (Hold)",
         help: "Optional KB+M modifier (Alt, Ctrl, Shift, RMB, Mouse4/5) held with WASD / E / Q + mouse drag to move, lift, and rotate the whole scene.",
@@ -2764,7 +4373,7 @@ fn register_switches() {
         set: |i| keybinds::choice_set(keybinds::Action::MoveMod, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.key_nudge_reset",
         label: "KB+M: Reset Position",
         help: "KB+M key, combo, or mouse button to reset scene & actor alignment offsets.",
@@ -2773,7 +4382,7 @@ fn register_switches() {
         set: |i| keybinds::choice_set(keybinds::Action::NudgeReset, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.key_erect_up",
         label: "KB+M: Erection Up",
         help: "KB+M key or combo to angle male genital pose upward during active scenes.",
@@ -2782,7 +4391,7 @@ fn register_switches() {
         set: |i| keybinds::choice_set(keybinds::Action::ErectUp, i),
     });
     register_choice(Choice {
-        group: "Intimacy",
+        group: VISF_MENU_NAME,
         key: "intimacy.key_erect_down",
         label: "KB+M: Erection Down",
         help: "KB+M key or combo to angle male genital pose downward during active scenes.",
@@ -2795,6 +4404,7 @@ fn register_switches() {
 /// Installs the Intimacy Framework hooks before the title starts.
 pub fn install(base: usize) {
     let _ = START_INSTANT.set(Instant::now());
+    tracing::info!("intimacy: VISF+ v{VISF_PLUS_VERSION}");
     keybinds::init();
     if env_on("BBC_MOD_INTIMACY") == Some(false) {
         tracing::info!("intimacy: disabled by BBC_MOD_INTIMACY=0 (no hooks placed)");
@@ -2803,6 +4413,7 @@ pub fn install(base: usize) {
     if env_on("BBC_MOD_INTIMACY") == Some(true) {
         ENABLED.store(true, Ordering::Relaxed);
     }
+    clothes_cycle::ensure_file();
 
     let hooks: &[(&str, usize, &[u8], usize, &AtomicUsize)] = &[
         (
@@ -3044,6 +4655,13 @@ pub fn install(base: usize) {
             &undress::ORIG_APPLY_OUTFIT,
         ),
         (
+            "PedSystem::StartJob (no endless wait while a ped is created)",
+            rva::RVA_PED_JOB_START,
+            rva::ENTRY_PED_JOB_START,
+            rva::hook_ped_job_start as *const () as usize,
+            &rva::ORIG_PED_JOB_START,
+        ),
+        (
             "RVA_UNLOCK (standalone script pump)",
             RVA_UNLOCK,
             ENTRY_UNLOCK,
@@ -3197,6 +4815,158 @@ mod anchor_filter_tests {
         }
     }
 
+    /// A pack with `n` empty positions named `<id>/<k>`.
+    fn pack_with(id: &str, anchor_type: &str, n: usize) -> AnimPack {
+        let stage = |k: usize| pack::Stage {
+            id: format!("{id}/{k}"),
+            label: format!("{id} {k}"),
+            default_speed: 1.0,
+            strip: pack::StripLevel::Full,
+            penis_bend_deg: 0.0,
+            oral_mouth_open: 0.0,
+            oral_role: pack::OralRole::None,
+            contact_mode: pack::ContactMode::None,
+            depth_limit_m: 0.0,
+            clip: pack::PanimClip { fps: 30.0, frame_count: 1, looping: true, duration: 0.0, actors: Vec::new() },
+        };
+        AnimPack { id: id.into(), name: id.into(), anchor_type: anchor_type.into(), first_person_pack: false, stages: (0..n).map(stage).collect() }
+    }
+
+    #[test]
+    fn speed_steps_stay_on_clean_tenths() {
+        // The usual keys step 0.2, the fine ones 0.1; both land on multiples of 0.1.
+        assert_eq!(stepped_speed(1.0, 0.2), 1.2);
+        assert_eq!(stepped_speed(1.0, 0.1), 1.1);
+        assert_eq!(stepped_speed(1.1, 0.2), 1.3);
+        assert_eq!(stepped_speed(1.0, -0.1), 0.9);
+        // Many fine steps never drift off the grid: 0.4 up to 2.5 and back in 21 steps each.
+        let mut s = 0.4f32;
+        for i in 1..=21 {
+            s = stepped_speed(s, 0.1);
+            assert!((s - (0.4 + 0.1 * i as f32)).abs() < 1e-4, "step {i}: {s}");
+            assert_eq!(format!("{s:.1}"), format!("{:.1}", 0.4 + 0.1 * i as f32));
+        }
+        assert_eq!(s, 2.5);
+        assert_eq!(stepped_speed(2.5, 0.1), 2.5, "stops at 2.5x");
+        for _ in 0..21 {
+            s = stepped_speed(s, -0.1);
+        }
+        assert_eq!(s, 0.4);
+        assert_eq!(stepped_speed(0.4, -0.1), 0.4, "stops at 0.4x");
+        // The moans follow the fine steps: slow up to 0.8x, normal 0.9x .. 1.3x, fast from 1.4x.
+        use voice_pack::{MoanPace, moan_pace};
+        let mut s = 0.4f32;
+        while s < 2.5 {
+            let want = if s < 0.85 { MoanPace::Slow } else if s > 1.35 { MoanPace::Fast } else { MoanPace::Normal };
+            assert_eq!(moan_pace(s), want, "{s}");
+            s = stepped_speed(s, 0.1);
+        }
+        assert_eq!((moan_pace(0.8), moan_pace(0.9), moan_pace(1.3), moan_pace(1.4)), (MoanPace::Slow, MoanPace::Normal, MoanPace::Normal, MoanPace::Fast));
+    }
+
+    #[test]
+    fn long_orgasm_combo_fires_once_after_being_held() {
+        // Not held: nothing. Pressed: the clock starts. A short press never fires.
+        assert_eq!(hold_step(false, 0, 1_000), (false, 0));
+        let (fire, since) = hold_step(true, 0, 1_000);
+        assert_eq!((fire, since), (false, 1_000));
+        assert_eq!(hold_step(true, since, 1_300), (false, 1_000));
+        assert_eq!(hold_step(false, since, 1_400), (false, 0), "released early: reset");
+        // Held 0.7 s: fires exactly once, however long it stays pressed.
+        assert_eq!(hold_step(true, since, 1_699), (false, 1_000));
+        assert_eq!(hold_step(true, since, 1_700), (true, u64::MAX));
+        assert_eq!(hold_step(true, u64::MAX, 5_000), (false, u64::MAX));
+        assert_eq!(hold_step(false, u64::MAX, 5_100), (false, 0), "released: ready for the next hold");
+        // A hold that begins at time 0 still counts.
+        assert_eq!(hold_step(true, 0, 0), (false, 1));
+        assert_eq!(hold_step(true, 1, 701), (true, u64::MAX));
+    }
+
+    #[test]
+    fn all_animations_plays_every_position_and_starts_with_the_ones_for_the_place() {
+        let mut list = vec![
+            pack_with("billyy_extended", "bed", 8),
+            pack_with("car_front", "car_front", 8),
+            pack_with("car_rear", "car_rear", 8),
+            pack_with("crib_bed_extra", "bed", 10),
+            pack_with("crib_chair", "chair", 10),
+            pack_with("crib_couch", "couch", 10),
+            pack_with("crib_table", "table", 12),
+            pack_with("mandy_bedroom_core", "bed", 11),
+            pack_with("public_wall", "wall", 12),
+        ];
+        // Setting off: nothing changes, the usual pack of the place from its first position.
+        assert!(!pack::sync_merged_pack(&mut list, false));
+        assert_eq!(list.len(), 9);
+        assert_eq!(select_scene_start(&list, 0, Some("couch"), false, false, false), Some((5, 0)));
+        assert_eq!(select_scene_start(&list, 0, Some("couch"), true, false, false), Some((5, 0)), "no merged pack yet: the usual pack");
+        // Setting on: one more pack with all 89 positions, in pack order, each exactly once.
+        assert!(pack::sync_merged_pack(&mut list, true));
+        assert!(!pack::sync_merged_pack(&mut list, true), "built once");
+        assert_eq!(list.len(), 10);
+        let all = &list[9];
+        assert_eq!((all.id.as_str(), all.stages.len()), (pack::ALL_PACK_ID, 89));
+        assert_eq!(all.name, "All Animations (89 positions)");
+        let ids: Vec<&str> = all.stages.iter().map(|s| s.id.as_str()).collect();
+        let want: Vec<String> = list[..9].iter().flat_map(|p| p.stages.iter().map(|s| s.id.clone())).collect();
+        assert_eq!(ids, want.iter().map(String::as_str).collect::<Vec<_>>());
+        // Every scene uses it and starts with the first position made for the place.
+        assert_eq!(select_scene_start(&list, 0, None, true, false, false), Some((9, 0)), "free-standing / bed: billyy_extended first");
+        assert_eq!(select_scene_start(&list, 3, Some("bed"), true, false, false), Some((9, 0)));
+        assert_eq!(select_scene_start(&list, 0, Some("car_front"), true, false, false), Some((9, 8)));
+        assert_eq!(select_scene_start(&list, 0, Some("car_rear"), true, false, false), Some((9, 16)));
+        assert_eq!(select_scene_start(&list, 0, Some("chair"), true, false, false), Some((9, 34)));
+        assert_eq!(select_scene_start(&list, 0, Some("couch"), true, false, false), Some((9, 44)));
+        assert_eq!(select_scene_start(&list, 0, Some("table"), true, false, false), Some((9, 54)));
+        assert_eq!(select_scene_start(&list, 0, Some("wall"), true, false, false), Some((9, 77)));
+        assert_eq!(all.stages[77].id, "public_wall/0");
+        assert_eq!(select_scene_start(&list, 0, Some("hot_tub"), true, false, false), Some((9, 0)), "an unknown place still gets every position");
+        // The "next pack" key walks through the packs inside the merged list and wraps around.
+        assert_eq!(pack::merged_next_pack_start(&list, 0), 8);
+        assert_eq!(pack::merged_next_pack_start(&list, 7), 8);
+        assert_eq!(pack::merged_next_pack_start(&list, 8), 16);
+        assert_eq!(pack::merged_next_pack_start(&list, 76), 77);
+        assert_eq!(pack::merged_next_pack_start(&list, 77), 0, "after the last pack: back to the first");
+        assert_eq!(pack::merged_next_pack_start(&list, 88), 0);
+        // And back: the beginning of the pack before, whatever position of a pack she is in.
+        assert_eq!(pack::merged_prev_pack_start(&list, 8), 0);
+        assert_eq!(pack::merged_prev_pack_start(&list, 15), 0);
+        assert_eq!(pack::merged_prev_pack_start(&list, 16), 8);
+        assert_eq!(pack::merged_prev_pack_start(&list, 88), pack::merged_prev_pack_start(&list, 77));
+        assert_eq!(pack::merged_prev_pack_start(&list, 3), 77, "before the first pack: the last one");
+        // The first-person view follows the pack a position comes from.
+        let mut list = list;
+        list[1].first_person_pack = true;
+        let all = list.iter().position(|p| p.id == pack::ALL_PACK_ID).unwrap_or(0);
+        assert!(pack::is_first_person(&list, 1, 0) && !pack::is_first_person(&list, 0, 0));
+        assert!(!pack::is_first_person(&list, all, 7) && pack::is_first_person(&list, all, 8));
+        assert!(pack::is_first_person(&list, all, 15) && !pack::is_first_person(&list, all, 16));
+        // LB+D-Pad stays inside the merged pack, whatever the place, and wraps around.
+        assert_eq!(step_stage(&list, 9, 44, Some("couch"), 1), Some((9, 45, 1, 1)));
+        assert_eq!(step_stage(&list, 9, 88, Some("couch"), 1), Some((9, 0, 1, 1)));
+        assert_eq!(step_stage(&list, 9, 0, None, -1), Some((9, 88, 1, 1)));
+        // In a normal pack it steps on into the next pack of the same place (upstream VISF 0.1.9);
+        // the merged pack ("all") never joins that round.
+        assert_eq!(step_stage(&list, 0, 7, None, 1), Some((3, 0, 2, 3)));
+        assert_eq!(step_stage(&list, 7, 10, Some("bed"), 1), Some((0, 0, 1, 3)));
+        assert_eq!(step_stage(&list, 0, 0, None, -1), Some((7, 10, 3, 3)));
+        assert_eq!(step_stage(&list, 5, 9, Some("couch"), 1), Some((5, 0, 1, 1)), "one couch pack: wraps");
+        // With the merged pack in the list but the setting off, no place ever picks it.
+        for place in [None, Some("bed"), Some("couch"), Some("chair"), Some("table"), Some("wall"), Some("car_front"), Some("car_rear")] {
+            let (idx, start) = select_scene_start(&list, 9, place, false, false, false).unwrap();
+            assert!(idx < 9 && start == 0, "{place:?} -> pack {idx}");
+        }
+        assert_eq!(select_scene_start(&list, 9, Some("hot_tub"), false, false, false), None);
+        // Setting off again: the merged pack leaves, the other packs keep their index.
+        assert!(pack::sync_merged_pack(&mut list, false));
+        assert_eq!(list.len(), 9);
+        assert_eq!(list[8].id, "public_wall");
+        // Nothing to merge: no empty merged pack.
+        let mut empty: Vec<AnimPack> = Vec::new();
+        assert!(!pack::sync_merged_pack(&mut empty, true));
+        assert!(empty.is_empty());
+    }
+
     #[test]
     fn anchor_filter_selects_strictly_matching_packs() {
         let list = vec![
@@ -3274,6 +5044,27 @@ mod anchor_filter_tests {
         assert_eq!(step_stage_across_packs(&multi, 0, 0, None, -1), Some((3, 11, 3, 3)));
         // Single matching couch pack wraps within itself
         assert_eq!(step_stage_across_packs(&multi, 2, 9, Some("couch"), 1), Some((2, 0, 1, 1)));
+    }
+}
+
+#[cfg(test)]
+mod clothes_key_tests {
+    use super::clothes_key_turn;
+
+    #[test]
+    fn with_a_pole_dancer_the_presses_take_turns() {
+        // No pole dancer: always the scene's woman.
+        assert_eq!(clothes_key_turn(false, false), (false, false));
+        assert_eq!(clothes_key_turn(true, false), (false, false), "a dancer who left: back to her");
+        // A pole dancer: her, the dancer, her, the dancer, ...
+        let mut next = false;
+        let mut whose = Vec::new();
+        for _ in 0..4 {
+            let (pole, n) = clothes_key_turn(next, true);
+            whose.push(pole);
+            next = n;
+        }
+        assert_eq!(whose, [false, true, false, true]);
     }
 }
 
@@ -3482,5 +5273,66 @@ mod tests {
         assert!(med > low + 40 && med < 170, "expected balanced medium rumble, got {med}");
         assert_eq!(high, 220);
         assert_eq!(compute_rumble_intensity(3, 300.0), 255);
+    }
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+
+    #[test]
+    fn the_clothes_key_is_for_the_scenes_woman_only() {
+        // Off again: to the scene's level; completely nude in a scene that undresses nobody.
+        for level in [StripLevel::Full, StripLevel::Top, StripLevel::Bikini, StripLevel::BottomsOnly] {
+            assert_eq!(clothes_key_level(level), level);
+        }
+        assert_eq!(clothes_key_level(StripLevel::None), StripLevel::Full);
+        // While she is kept dressed, a change of girl does not undress her; the girls around
+        // are undressed to the scene's level as always.
+        use partner_swap::Who;
+        assert_eq!(strip_after_change(Who::Partner, StripLevel::Full, true), StripLevel::None);
+        assert_eq!(strip_after_change(Who::Partner, StripLevel::Full, false), StripLevel::Full);
+        assert_eq!(strip_after_change(Who::Extras, StripLevel::Full, true), StripLevel::Full);
+        assert_eq!(strip_after_change(Who::Extras, StripLevel::Top, false), StripLevel::Top);
+    }
+
+    #[test]
+    fn the_controller_counts_while_another_program_has_the_keyboard() {
+        // The game in front: everything counts.
+        assert_eq!(game_view_of(true, true, false, true), GameView::Front);
+        assert_eq!(game_view_of(true, false, false, false), GameView::Front);
+        // A launcher, a chat or a second screen has the keyboard, the game is on screen:
+        // the controller still counts (booking with A in the phone worked only in front before).
+        assert_eq!(game_view_of(false, true, false, true), GameView::InView);
+        // Minimized, covered by the other program, or no game window found: nothing counts.
+        assert_eq!(game_view_of(false, true, true, true), GameView::Away);
+        assert_eq!(game_view_of(false, true, false, false), GameView::Away);
+        assert_eq!(game_view_of(false, false, false, true), GameView::Away);
+    }
+
+    #[test]
+    fn quick_start_takes_the_nearest_npc_and_keeps_the_booked_partner_when_she_is_as_near() {
+        let (npc, girl) = (0x1000usize, 0x2000usize);
+        // No booking: the nearest NPC, wherever in the radius she stands.
+        assert_eq!(quick_start_partner(Some((npc, 0.8)), None), Some(npc));
+        assert_eq!(quick_start_partner(Some((npc, 24.0)), None), Some(npc));
+        assert_eq!(quick_start_partner(None, None), None, "nobody around: nothing starts");
+        // A booked partner who is the nearest one herself.
+        assert_eq!(quick_start_partner(Some((girl, 2.0)), Some((girl, 2.0))), Some(girl));
+        // Somebody a step nearer than her does not take her place...
+        assert_eq!(quick_start_partner(Some((npc, 1.0)), Some((girl, 2.4))), Some(girl));
+        // ...but an NPC who is clearly nearer is the one.
+        assert_eq!(quick_start_partner(Some((npc, 1.0)), Some((girl, 6.0))), Some(npc));
+        // Nobody nearby, the partner far away: she is brought over, as before.
+        assert_eq!(quick_start_partner(None, Some((girl, 300.0))), Some(girl));
+        // An NPC who walked off after a scene is still "nearby" (the old limit was 8 m).
+        assert!(QUICK_START_RADIUS_M >= 20.0 && QUICK_START_PARTNER_EDGE_M < 3.0);
+    }
+
+    #[test]
+    fn the_hud_shows_the_version_and_the_menu_tab_only_the_name() {
+        assert_eq!(VISF_PLUS_VERSION, "1.0.0");
+        assert_eq!(VISF_MENU_NAME, "VISF+");
+        assert_eq!(format!("{} {}", hud::TITLE, hud::version_label()), "VISF+ v1.0.0");
     }
 }

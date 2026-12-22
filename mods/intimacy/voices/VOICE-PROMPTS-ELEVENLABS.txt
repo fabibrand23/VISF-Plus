@@ -1,0 +1,617 @@
+VISF+ VOICE PROMPTS (ELEVENLABS)  -  every text for a voice pack through the ElevenLabs API
+================================================================================================
+
+In short: this file is the counterpart of VOICE-PROMPTS.txt (MiniMax), written for ElevenLabs
+"eleven_v3", the model the shipped voices Jessica and Roxy were made with. It has 5 ready prompt
+texts for each of the 14 folders (70 in all, different texts than in the MiniMax file), plus the
+API call, the rules and the checks. An AI works through the blocks from top to bottom. The file
+is not a voice and does not disturb the mod.
+
+IMPORTANT: do not mix the two files. ElevenLabs: directions in [square brackets], free wording.
+MiniMax: only eight fixed tags in (round brackets). A MiniMax text sounds wrong in ElevenLabs
+and the other way round.
+
+================================================================================================
+PART 1 - INSTRUCTIONS FOR THE AI
+================================================================================================
+
+GOAL
+  Create the audio clips of ONE partner voice pack for the GTA 6 mod "VISF+" with the
+  ElevenLabs API. A voice pack is a folder  mods\intimacy\voices\<PACK_NAME>\  with the
+  sub-folders listed in PART 3. The mod plays a random clip from the folder that fits the moment.
+
+ASK THE USER FIRST
+  PACK_NAME            folder name = name shown in the game, e.g. "Amber (EN)"
+                       (do not start it with "Secret Girl")
+  VOICE_ID             the ElevenLabs voice: a stock voice, a voice made with Voice Design, or
+                       a clone of a person who agreed to this use. Never a voice cloned from
+                       game, film or other recordings of someone who has not agreed.
+  SAMPLES_PER_FOLDER   default 5 (= all blocks of this file). For fewer, take the first N
+                       blocks of every folder. For more, see "MORE CLIPS" at the end.
+
+THE API KEY
+  Read it from the environment variable ELEVENLABS_API_KEY. Never write the key into a file,
+  a log or a chat message.
+
+HOW TO WORK THROUGH THIS FILE
+  1. Go through PART 4 from top to bottom, one block at a time. Never skip a block and never
+     mix texts of different blocks.
+  2. A block looks like this:
+
+        ### <sub-folder>\<file name>
+        check: <moan | words>
+        TEXT:
+        <the prompt, one paragraph>
+
+  3. Send the paragraph after "TEXT:" as "text" in ONE text-to-speech request (PART 2),
+     exactly as written: one line, nothing left out, nothing translated.
+  4. Check the clip (PART 2, "CHECK"). If it fails, send the same text again: with
+     stability 0.0 every take is different. Up to 3 takes; then change a few words.
+  5. Save it as  <PACK_NAME>\<sub-folder>\<file name>  (for example
+     "Amber (EN)\moans\slow\03.wav").
+  6. Tick the block off and go to the next one. Finished when all 70 files exist.
+  7. If the API answers that the quota or the credits are used up: stop and tell the user.
+     What exists so far stays; the remaining blocks can be done later.
+
+================================================================================================
+PART 2 - THE ELEVENLABS API, AS THE VISF+ GENERATOR USES IT
+================================================================================================
+
+TEXT TO SPEECH (one request per clip)
+
+  POST https://api.elevenlabs.io/v1/text-to-speech/<VOICE_ID>?output_format=pcm_22050
+  Headers:  xi-api-key: <key from ELEVENLABS_API_KEY>
+            Content-Type: application/json; charset=utf-8
+  Body:
+    {
+      "text": "[moaning] Ah... ah... mmm... [breathing heavily] ohh... don't stop...",
+      "model_id": "eleven_v3",
+      "voice_settings": { "stability": 0.0, "similarity_boost": 0.75 }
+    }
+
+  - model_id "eleven_v3" is the model that performs the [tags]. Other models read them aloud.
+  - stability 0.0 is the most expressive setting ("Creative"): the tags are acted out the
+    strongest, and no two takes are alike. That is wanted here; a bad take is simply redone.
+  - similarity_boost 0.75 keeps the voice recognisable.
+  - The answer is raw audio: 16-bit PCM, 22050 Hz, mono, no header. Put a WAV header in front
+    of it (44 bytes: RIFF/WAVE, format 1 = PCM, 1 channel, 22050 Hz, 16 bit) and you have the
+    file the mod reads.
+  - An HTTP error whose text contains "quota", "credits" or "insufficient" means the account
+    is empty: stop (see step 7 above).
+
+  PowerShell example (one clip):
+
+    $key  = $env:ELEVENLABS_API_KEY
+    $body = @{ text = $text; model_id = 'eleven_v3'
+               voice_settings = @{ stability = 0.0; similarity_boost = 0.75 } } | ConvertTo-Json -Depth 4
+    $pcm  = "$env:TEMP\clip.pcm"
+    Invoke-WebRequest -Method Post -OutFile $pcm `
+        -Uri "https://api.elevenlabs.io/v1/text-to-speech/$voiceId`?output_format=pcm_22050" `
+        -Headers @{ 'xi-api-key' = $key } -ContentType 'application/json; charset=utf-8' `
+        -Body ([Text.Encoding]::UTF8.GetBytes($body))
+    # then: trim, level, add the WAV header, save as <PACK_NAME>\<sub-folder>\NN.wav
+
+AFTER THE REQUEST (what the generator does with every take)
+  - Trim near-silence at both ends (keep about 60 ms), 15 ms fade in and out.
+  - Bring every clip to the same loudness (RMS about -18 dBFS, peaks below -1.5 dBFS).
+  - Save as WAV, 22050 Hz, mono, 16-bit PCM (mu-law WAV works too).
+
+CHECK (every take, before it is kept)
+  Transcribe the clip with ElevenLabs speech-to-text:
+
+    POST https://api.elevenlabs.io/v1/speech-to-text      (multipart/form-data)
+      model_id = scribe_v1     tag_audio_events = false     language_code = en
+      file = the clip as WAV
+
+  The answer's "text" is what was actually said. A take fails when
+  a) its length is outside the window of its folder (PART 3),
+  b) it is nearly silent,
+  c) the transcript contains a word that only stood inside a [tag] (moaning, whispers,
+     panting, breathless, sultry, gasps, sighs, muffled, giggles ...): the direction was read
+     aloud instead of acted,
+  d) "check: words" only: fewer than 60 % of the words of the text (without the tags) are in
+     the transcript: she cannot be understood,
+  e) a name can be heard.
+  "check: moan" blocks need a) to c) and e) only: nobody has to understand a moan.
+
+THE READY-MADE GENERATOR
+  The VISF+ source folder has all of this as a script: tools\voice-gen\generate.ps1 (texts in
+  tools\voice-gen\lines.json, one set per voice). Add a line set and a voice entry, then run
+  generate.ps1 -Only <key>: it sends, checks, retries up to 3 times and writes the folders.
+  tools\voice-gen\design-voice.ps1 creates a new synthetic voice with Voice Design
+  (model eleven_ttv_v3) from a description.
+
+HOW ELEVENLABS V3 PROMPTS ARE WRITTEN (keep this when you write more)
+
+  1. Directions go in [square brackets], in plain lower-case English, right BEFORE the words
+     or sounds they belong to. They say how something is done, and are never spoken.
+        [whispers] Come here...        [moaning] Ah... ah...        [muffled] Mmm... mmm...
+     A direction holds until the next one. Change it whenever the sound should change.
+
+  2. Two kinds of directions, both proven with the shipped voices:
+        the sound itself   [moaning] [moans] [soft moan] [low moan] [long moan] [loud moan]
+                           [long loud moan] [moaning loudly] [moaning louder] [intense moaning]
+                           [shaky moans] [trembling moans] [screams in pleasure] [cries out]
+                           [cries out in pleasure] [muffled] [muffled moan] [hums] [humming]
+                           [kissing] [giggles] [giggles softly] [low chuckle] [satisfied sigh]
+                           [exhales] [slow exhale] [catches breath] [soft gasp] [gasping]
+                           [panting] [panting heavily] [breathing heavily] [breathing slowly]
+                           [breathing through nose]
+        the way she talks  [whispers] [softly] [breathy] [breathless] [sultry] [seductive]
+                           [playful] [happy] [confident] [smirking] [satisfied] [demanding]
+     Two can be combined with a comma: [breathless, confident].
+
+  3. The sounds themselves are written short and natural, as a person would spell them:
+        Mmm...  Mmmh...  Ah...  Ahh...  Ohh...  Hah...  Ah! Ah! Ahh!   Ohhhh...
+     Lengthen a sound with a few more letters (Ohhhh, Ahhhh), not with twenty. The tag in
+     front carries the acting; the letters only give the rhythm.
+
+  4. Rhythm comes from punctuation:
+        "..."  a pause, a breath, a drawn-out sound      Ah... ah... mmm...
+        "!"    louder, sharper                           Ah! Ah! Ahh!
+        ","    no pause, breathless                      Ah, ah, ah...
+     No other markers: no <break> tags, no numbers, no stage directions outside brackets.
+
+  5. A whole build-up fits into one prompt: change the direction step by step.
+        [moaning] Ahh... ahh... [moaning louder] oh god... [breathless] I'm going to cum...
+        [screams in pleasure] Ahhh! Ahhh! [long loud moan] Ohhhh... [panting] mmm...
+
+  6. Spoken lines stay short and clear: one direction, one or two sentences. The check needs
+     to understand them (60 % of the words).
+
+  7. No names in any text, so the pack fits every player. One language per pack.
+
+  8. What goes wrong, and what to do:
+        the tag is read aloud ("moaning, ah, ah")  -> same text again; it is rare and random
+        the clip is far too long or too short      -> same text again; shorten or lengthen
+                                                      the text if it happens three times
+        she sounds bored                           -> put a stronger direction in front
+                                                      ([intense moaning], [breathless]) and
+                                                      add "!" where it should peak
+        a spoken line is mumbled                   -> use [softly] or [breathy] instead of
+                                                      [whispers], or shorten the sentence
+
+================================================================================================
+PART 3 - WHICH FOLDER IS USED WHEN
+================================================================================================
+
+  folder             used by the mod when ...                                length    check
+  -----------------  ------------------------------------------------------  --------  -----
+  moans\foreplay     kissing / foreplay positions                            3-12 s    moan
+  moans\oral         she gives oral (her mouth is busy: muffled, humming)    3-12 s    moan
+  moans\slow         sex at slow speed                                       3-12 s    moan
+  moans\normal       sex at normal speed                                     3-12 s    moan
+  moans\fast         sex at high speed                                       3-12 s    moan
+  phrases\tease      spoken line before sex (foreplay positions)             1-12 s    words
+  phrases\sex        spoken line during sex                                  1-12 s    words
+  phrases\after      spoken once when the scene ends                         1-10 s    words
+  orgasm             the player triggers her orgasm (LB+R3 / Alt+O)          8-30 s    moan
+  longOrgasm         long orgasm (LB+L3 held / Alt+L); optional folder       15-60 s   moan
+  greeting           once, when she arrives                                  1-8 s     words
+  chatter\general    now and then while she follows the player on foot       1-12 s    words
+  chatter\car        now and then while riding in the car                    1-12 s    words
+  chatter\pullover   rarely in the car: she asks him to stop                 1-12 s    words
+
+  The extra girls who stand next to a scene only use moans\foreplay, moans\slow, moans\normal
+  and moans\fast, and the orgasm folder of the current voice.
+
+================================================================================================
+PART 4 - THE PROMPTS (70 blocks, work through them in this order)
+================================================================================================
+Every block: model eleven_v3, stability 0.0, similarity_boost 0.75.
+
+------------------------------------------------------------------------------------------------
+FOLDER moans\foreplay      soft, slow, kissing and touching
+------------------------------------------------------------------------------------------------
+
+### moans\foreplay\01.wav
+check: moan
+TEXT:
+[softly] Mmm... come here... [kissing] mmm... mmh... [soft moan] ahh... your lips... [giggles softly] mmm... [breathy] don't stop... [soft moan] ohh... mmm...
+
+### moans\foreplay\02.wav
+check: moan
+TEXT:
+[breathy] Hah... that feels nice... [satisfied sigh] mmm... ahh... [whispers] touch me there... [soft moan] ohh... [soft gasp] ah... [slow exhale] mmm...
+
+### moans\foreplay\03.wav
+check: moan
+TEXT:
+[whispers] Slower... [soft moan] mmmh... just like that... [breathing slowly] ahh... [kissing] mmm... [giggles softly] you tease... [soft moan] ohh... mmm...
+
+### moans\foreplay\04.wav
+check: moan
+TEXT:
+[soft gasp] Oh... [soft moan] mmm... your hands are so warm... [satisfied sigh] ahh... [breathy] lower... [soft moan] mmmh... ohh... [exhales] yes...
+
+### moans\foreplay\05.wav
+check: moan
+TEXT:
+[kissing] Mmm... mmh... [breathy] I've wanted this all day... [soft moan] ahh... [giggles softly] mmm... [whispers] kiss my neck... [soft moan] ohh... ahh...
+
+------------------------------------------------------------------------------------------------
+FOLDER moans\oral          her mouth is busy: muffled, humming, breathing through the nose
+------------------------------------------------------------------------------------------------
+
+### moans\oral\01.wav
+check: moan
+TEXT:
+[muffled] Mmm... mmm... [hums] mmmh... [breathing through nose] mm... mmm... [muffled moan] mmmm... [catches breath] hah... [muffled] mmm... mmh...
+
+### moans\oral\02.wav
+check: moan
+TEXT:
+[muffled moan] Mmmh... mmm... [humming] mmm-hmm... [muffled] mm... mmm... [soft gasp] ah... [breathy] so good... [muffled] mmm... mmmh...
+
+### moans\oral\03.wav
+check: moan
+TEXT:
+[hums] Mmm... [muffled] mmm... mmh... mmm... [breathing through nose] mm... [muffled moan] mmmm... mmmh... [catches breath] hah... hah... [muffled] mmm...
+
+### moans\oral\04.wav
+check: moan
+TEXT:
+[muffled] Mm... mmh... mmm... [catches breath] hah... [breathy] I love how you taste... [muffled moan] mmmm... [humming] mmm... mmh...
+
+### moans\oral\05.wav
+check: moan
+TEXT:
+[muffled moan] Mmmm... mmm... [hums] mmmh... mmm... [soft gasp] ah... [breathy] look at me... [muffled] mmm... mmm... [breathing through nose] mm... mmh...
+
+------------------------------------------------------------------------------------------------
+FOLDER moans\slow          slow, deep, long moans
+------------------------------------------------------------------------------------------------
+
+### moans\slow\01.wav
+check: moan
+TEXT:
+[low moan] Ahh... nice and slow... [long moan] ohhh... [breathing heavily] mmm... so deep... [moans softly] ahh... [slow exhale] ohh... yes...
+
+### moans\slow\02.wav
+check: moan
+TEXT:
+[moaning softly] Ohh... mmm... stay right there... [long moan] ahhh... [breathy] I can feel all of you... [low moan] mmmh... ohh...
+
+### moans\slow\03.wav
+check: moan
+TEXT:
+[breathing heavily] Mmm... ahh... [long moan] ohhh god... [whispers] don't rush... [low moan] ahh... mmm... [satisfied sigh] ohh...
+
+### moans\slow\04.wav
+check: moan
+TEXT:
+[long moan] Ohhh... [breathy] that feels so good... [moans softly] ahh... ahh... [low moan] mmm... deeper... [slow exhale] ohh... mmm...
+
+### moans\slow\05.wav
+check: moan
+TEXT:
+[moans softly] Mmm... take your time with me... [long moan] ahhh... [breathing heavily] ohh... [low moan] yes... just like that... mmm... ahh...
+
+------------------------------------------------------------------------------------------------
+FOLDER moans\normal        steady rhythm, clearly aroused
+------------------------------------------------------------------------------------------------
+
+### moans\normal\01.wav
+check: moan
+TEXT:
+[moaning] Ah... ah... mmm... ah... [breathing heavily] ohh... keep going... [moans] ah... ah... yes... [panting] mmm... ah...
+
+### moans\normal\02.wav
+check: moan
+TEXT:
+[moans] Oh... oh... oh... mmm... [breathless] right there... [moaning] ah... ah... ah... [panting] ohh... that's it... ah...
+
+### moans\normal\03.wav
+check: moan
+TEXT:
+[moaning] Mmh... ah... ah... yes... [breathing heavily] ohh... [moans] don't stop... ah... ah... [panting] mmm... oh god...
+
+### moans\normal\04.wav
+check: moan
+TEXT:
+[breathing heavily] Ah... [moans] ohh... ah... ah... [breathless] you feel so good... [moaning] mmm... ah... ah... ohh...
+
+### moans\normal\05.wav
+check: moan
+TEXT:
+[moaning] Ah... ah... ohh... mmm... [panting] yes... yes... [moans] ah... just like that... ah... [breathing heavily] ohh... mmm...
+
+------------------------------------------------------------------------------------------------
+FOLDER moans\fast          fast, loud, breathless
+------------------------------------------------------------------------------------------------
+
+### moans\fast\01.wav
+check: moan
+TEXT:
+[moaning loudly] Ah! Ah! Ahh! Yes! [panting] ah, ah, ah... [moans loudly] harder! Ohh! [gasping] ah! ah! [cries out in pleasure] Oh god! Ahh!
+
+### moans\fast\02.wav
+check: moan
+TEXT:
+[panting] Ah, ah, ah... don't stop! [moans loudly] Ohh! Ahh! [gasping] ah! ah! ah! [moaning loudly] Yes! Right there! Ahh!
+
+### moans\fast\03.wav
+check: moan
+TEXT:
+[intense moaning] Ohh! Ahh! Ahh! [breathless] faster, faster... [gasping] ah! ah! [moaning loudly] Oh fuck! Ahh! Ahh! [panting] ah, ah...
+
+### moans\fast\04.wav
+check: moan
+TEXT:
+[breathless] Ah, ah, ah... yes, yes! [moaning loudly] Ahh! Ohh! [gasping] don't you dare stop! [cries out] Ahh! [panting heavily] ah, ah, ah!
+
+### moans\fast\05.wav
+check: moan
+TEXT:
+[moaning louder] Oh! Oh! Ohh! [panting] ah, ah... [cries out in pleasure] Fuck, yes! [moaning loudly] Ahh! Ahh! Ahh! [gasping] harder! Ohh!
+
+------------------------------------------------------------------------------------------------
+FOLDER phrases\tease       spoken, seductive, before sex
+------------------------------------------------------------------------------------------------
+
+### phrases\tease\01.wav
+check: words
+TEXT:
+[sultry] Lock the door. Tonight you're all mine.
+
+### phrases\tease\02.wav
+check: words
+TEXT:
+[playful] You keep looking at me like that. So do something about it.
+
+### phrases\tease\03.wav
+check: words
+TEXT:
+[whispers] Come closer... I want to feel your hands on me.
+
+### phrases\tease\04.wav
+check: words
+TEXT:
+[seductive] Undress me. Slowly. I want you to enjoy every second.
+
+### phrases\tease\05.wav
+check: words
+TEXT:
+[breathy] I've been thinking about this all day... don't make me wait any longer.
+
+------------------------------------------------------------------------------------------------
+FOLDER phrases\sex         spoken, breathless, during sex
+------------------------------------------------------------------------------------------------
+
+### phrases\sex\01.wav
+check: words
+TEXT:
+[breathless] Yes, right there... oh god, don't stop!
+
+### phrases\sex\02.wav
+check: words
+TEXT:
+[moaning] You feel so good inside me... keep going!
+
+### phrases\sex\03.wav
+check: words
+TEXT:
+[panting] Harder... I want to feel all of you!
+
+### phrases\sex\04.wav
+check: words
+TEXT:
+[gasping] Oh fuck... just like that... yes, yes!
+
+### phrases\sex\05.wav
+check: words
+TEXT:
+[breathless] Look at me... I love the way you fuck me!
+
+------------------------------------------------------------------------------------------------
+FOLDER phrases\after       spoken, out of breath and satisfied, when the scene ends
+------------------------------------------------------------------------------------------------
+
+### phrases\after\01.wav
+check: words
+TEXT:
+[panting] Oh my god... that was incredible. I can't feel my legs.
+
+### phrases\after\02.wav
+check: words
+TEXT:
+[satisfied sigh] Mmm... that's exactly what I needed tonight.
+
+### phrases\after\03.wav
+check: words
+TEXT:
+[breathless] Wow... give me a minute. I'm still shaking.
+
+### phrases\after\04.wav
+check: words
+TEXT:
+[low chuckle] Where did you learn that? You have to do that again.
+
+### phrases\after\05.wav
+check: words
+TEXT:
+[softly] Stay a little longer... and call me again soon.
+
+------------------------------------------------------------------------------------------------
+FOLDER orgasm              one whole orgasm per clip: build-up, peak, afterglow
+------------------------------------------------------------------------------------------------
+
+### orgasm\01.wav
+check: moan
+TEXT:
+[moaning] Ahh... ahh... mmm... [moaning louder] oh god... ahh... ahh... [breathless] I'm so close... [screams in pleasure] Ahhh! Ahhh! [long loud moan] Ohhhh... [shaky moans] ah... ah... [panting] mmm...
+
+### orgasm\02.wav
+check: moan
+TEXT:
+[panting] Yes... yes... don't stop... [intense moaning] ahh... ahh... ahh... [cries out] I'm coming! [screams in pleasure] Ahhh! Ahhhh! [long moan] Ohhhh god... [exhales] mmm...
+
+### orgasm\03.wav
+check: moan
+TEXT:
+[breathing heavily] Oh... oh... ahh... [moaning louder] right there, right there... [gasping] oh fuck... [screams in pleasure] Ahhh! Ahhh! Ahhh! [trembling moans] ah... ah... ah... [satisfied sigh] mmm...
+
+### orgasm\04.wav
+check: moan
+TEXT:
+[intense moaning] Ahh... ahh... harder... ahh... [cries out in pleasure] Oh my god! [screams in pleasure] Ahhhh! Ahhhh! [long loud moan] Ohhhhh... [shaky moans] ah... mmm... [panting heavily] hah... hah...
+
+### orgasm\05.wav
+check: moan
+TEXT:
+[moaning] Mmm... ahh... ahh... [breathless] almost... almost... [moaning loudly] Ahh! Ahh! Ahh! [screams in pleasure] Yes! Ahhhh! [long loud moan] Ohhhh... [slow exhale] mmm... wow...
+
+------------------------------------------------------------------------------------------------
+FOLDER longOrgasm          long build-up, long peak, long afterglow (optional folder)
+------------------------------------------------------------------------------------------------
+
+### longOrgasm\01.wav
+check: moan
+TEXT:
+[moaning] Ahh... ahh... mmm... [breathless] yes... just like that... [moaning louder] ahh... ahh... don't stop... [gasping] oh god, it's coming... [cries out] I'm coming, I'm coming! [screams in pleasure] Ahhh! Ahhhh! Ahhhhh! [long loud moan] Ohhhhh... ohhhh... [shaky moans] ahh... ahh... [panting] mmm... [exhales] ohh... that was so good...
+
+### longOrgasm\02.wav
+check: moan
+TEXT:
+[breathy] Mmm... yes... [moaning] ahh... deeper... ahh... [breathing heavily] ohh... keep that rhythm... [moaning louder] yes, yes, yes... [breathless] almost... almost... [cries out] now! [screams in pleasure] Ahhhh! Ahhhh! Yes! [long loud moan] Ohhhhh... [trembling moans] mmm... ahh... ahh... [panting heavily] oh my god...
+
+### longOrgasm\03.wav
+check: moan
+TEXT:
+[low moan] Ohh... mmm... don't change anything... [moaning] ahh... ahh... ahh... [gasping] faster... oh fuck... [intense moaning] ahh! ahh! ahh! [cries out in pleasure] I can't hold it! [screams in pleasure] Ahhhh! Ahhhhh! [long loud moan] Ohhhhhh... [shaky moans] ah... ah... ah... [satisfied sigh] mmm... [low chuckle] wow...
+
+### longOrgasm\04.wav
+check: moan
+TEXT:
+[whispers] Don't stop now... [moaning] mmm... ahh... ahh... [breathless] right there... right there... [moaning louder] oh... oh... ohh! [cries out] yes! Now! [screams in pleasure] Ahhh! Ahhh! Ahhhh! [long moan] Ohhhhh god... [trembling moans] ahh... mmm... [panting] hah... hah... [softly] hold me...
+
+### longOrgasm\05.wav
+check: moan
+TEXT:
+[breathing heavily] Ahh... mmm... [moaning] ohh... so good... ahh... [intense moaning] ah... ah... ahh... ahh! [gasping] I'm so close... [cries out in pleasure] Oh god! [screams in pleasure] Ahhhh! Ahhhh! [long loud moan] Ohhhhhh... ohhh... [shaky moans] mmm... ahh... [slow exhale] mmm... [breathy] don't move...
+
+------------------------------------------------------------------------------------------------
+FOLDER greeting            spoken, happy to see him, said once when she arrives
+------------------------------------------------------------------------------------------------
+
+### greeting\01.wav
+check: words
+TEXT:
+[happy] There you are! I was hoping you'd call.
+
+### greeting\02.wav
+check: words
+TEXT:
+[playful] Hey, stranger. Miss me?
+
+### greeting\03.wav
+check: words
+TEXT:
+[sultry] Well, hello... you look like you need some company.
+
+### greeting\04.wav
+check: words
+TEXT:
+[happy] Finally! I've been looking forward to this all day.
+
+### greeting\05.wav
+check: words
+TEXT:
+[seductive] Hi, handsome. I'm all yours tonight.
+
+------------------------------------------------------------------------------------------------
+FOLDER chatter\general     spoken, horny small talk while she walks with him
+------------------------------------------------------------------------------------------------
+
+### chatter\general\01.wav
+check: words
+TEXT:
+[playful] So, where are you taking me? Somewhere with a bed, I hope.
+
+### chatter\general\02.wav
+check: words
+TEXT:
+[breathy] I can't wait to get you alone.
+
+### chatter\general\03.wav
+check: words
+TEXT:
+[sultry] The way you walk... I could watch you all day.
+
+### chatter\general\04.wav
+check: words
+TEXT:
+[whispers] I'm getting wet just thinking about it.
+
+### chatter\general\05.wav
+check: words
+TEXT:
+[playful] Walk faster. I've got plans for you.
+
+------------------------------------------------------------------------------------------------
+FOLDER chatter\car         spoken, while riding in the car with him
+------------------------------------------------------------------------------------------------
+
+### chatter\car\01.wav
+check: words
+TEXT:
+[playful] Nice car. The back seat looks comfortable.
+
+### chatter\car\02.wav
+check: words
+TEXT:
+[sultry] One hand on the wheel is enough. Give me the other one.
+
+### chatter\car\03.wav
+check: words
+TEXT:
+[breathy] Every bump in the road makes it worse... I want you so bad.
+
+### chatter\car\04.wav
+check: words
+TEXT:
+[seductive] How far is it? I don't know how long I can behave.
+
+### chatter\car\05.wav
+check: words
+TEXT:
+[playful] Eyes on the road. You can look at me all you want later.
+
+------------------------------------------------------------------------------------------------
+FOLDER chatter\pullover    spoken, in the car: she asks him to stop
+------------------------------------------------------------------------------------------------
+
+### chatter\pullover\01.wav
+check: words
+TEXT:
+[breathless] Stop the car. I can't wait until we get there.
+
+### chatter\pullover\02.wav
+check: words
+TEXT:
+[sultry] Pull over. Right here. Nobody will see us.
+
+### chatter\pullover\03.wav
+check: words
+TEXT:
+[whispers] Find a quiet spot and park. I need you now.
+
+### chatter\pullover\04.wav
+check: words
+TEXT:
+[playful] That side street looks empty. Pull in there.
+
+### chatter\pullover\05.wav
+check: words
+TEXT:
+[breathy] Please pull over... I'm so horny I can't sit still.
+
+================================================================================================
+MORE CLIPS (SAMPLES_PER_FOLDER above 5)
+================================================================================================
+  Write further texts for a folder in the style of its five blocks and name the files 06.wav,
+  07.wav, ... Use only directions from the list in PART 2 (rule 2) or close variants of them,
+  change the words and the order of the sounds, and never repeat a text. Keep the length
+  window and the check type of the folder (PART 3).
+
+END OF FILE

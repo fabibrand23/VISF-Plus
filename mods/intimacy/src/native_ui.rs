@@ -108,6 +108,9 @@ static MODAL_PENDING_OPEN: AtomicBool = AtomicBool::new(false);
 static MODAL_FROM_MISSION: AtomicBool = AtomicBool::new(false);
 static MODAL_KIND: AtomicU8 = AtomicU8::new(MODAL_KIND_CRIB);
 static PENDING_CHOICE: AtomicU8 = AtomicU8::new(CHOICE_NONE);
+/// The open dialog has "Completely Nude" on A and "her outfit" on X (VISF+ 2.3.1: every booked
+/// partner but Mandy, so that A undresses them); Mandy's dialogs keep her bikini on A.
+static ACCEPT_IS_NUDE: AtomicBool = AtomicBool::new(false);
 
 /// Registers all native text labels for the Mandy kitchen choice modal via `bbc-mods`'s text lookup hook.
 pub fn register_labels() {
@@ -181,15 +184,22 @@ pub fn register_labels() {
     bbc_mods::pause_entries::set_label(TXT_INCALL_STAND_CANCEL, Some(c"Not Now"));
 }
 
-/// Maps a `UI_EVENT_CHANNEL_FEED` hash payload to a `KitchenChoice`.
+/// Maps a `UI_EVENT_CHANNEL_FEED` hash payload to a `KitchenChoice`. `accept_is_nude`: the dialog
+/// has "Completely Nude" on A (and the outfit on X), else the bikini / outfit on A.
 #[inline]
-pub(crate) fn map_feed_event_hash(hash: u32) -> Option<KitchenChoice> {
+pub(crate) fn map_feed_event_hash(hash: u32, accept_is_nude: bool) -> Option<KitchenChoice> {
     match hash {
-        HASH_FEED_ACCEPT => Some(KitchenChoice::Bikini),
-        HASH_FEED_OPTION => Some(KitchenChoice::Nude),
+        HASH_FEED_ACCEPT => Some(if accept_is_nude { KitchenChoice::Nude } else { KitchenChoice::Bikini }),
+        HASH_FEED_OPTION => Some(if accept_is_nude { KitchenChoice::Bikini } else { KitchenChoice::Nude }),
         HASH_FEED_BACK => Some(KitchenChoice::Decline),
         _ => None,
     }
+}
+
+/// Pure: the dialog's `(A, X)` labels: "Completely Nude" first for everybody but Mandy.
+pub(crate) const fn companion_choice_labels(is_male_partner: bool) -> (u32, u32) {
+    let outfit = if is_male_partner { TXT_CHOICE_KEEP_OUTFITS_MALE } else { TXT_CHOICE_KEEP_OUTFIT };
+    (TXT_CHOICE_NUDE, outfit)
 }
 
 /// Returns true if our native kitchen choice modal is currently open or queued to open.
@@ -204,6 +214,7 @@ pub fn open_kitchen_choice_modal(from_mission: bool) {
     }
     PENDING_CHOICE.store(CHOICE_NONE, Ordering::Release);
     MODAL_FROM_MISSION.store(from_mission, Ordering::Release);
+    ACCEPT_IS_NUDE.store(false, Ordering::Release);
     MODAL_KIND.store(if from_mission { MODAL_KIND_MISSION } else { MODAL_KIND_CRIB }, Ordering::Release);
     MODAL_PENDING_OPEN.store(true, Ordering::Release);
     crate::undress::request_open_modal(
@@ -234,16 +245,18 @@ pub fn open_companion_crib_choice_modal(display_name: &str, is_mandy: bool, is_m
     )) {
         bbc_mods::pause_entries::set_label(TXT_ESCORT_BODY, Some(Box::leak(body.into_boxed_c_str())));
     }
-    let accept_lbl = if is_male_partner { TXT_CHOICE_KEEP_OUTFITS_MALE } else { TXT_CHOICE_KEEP_OUTFIT };
+    // A: completely nude (the clothes come off, also after LB + right changes her); X: the outfit.
+    let (accept_lbl, option_lbl) = companion_choice_labels(is_male_partner);
     PENDING_CHOICE.store(CHOICE_NONE, Ordering::Release);
     MODAL_FROM_MISSION.store(false, Ordering::Release);
+    ACCEPT_IS_NUDE.store(true, Ordering::Release);
     MODAL_KIND.store(MODAL_KIND_CRIB, Ordering::Release);
     MODAL_PENDING_OPEN.store(true, Ordering::Release);
     crate::undress::request_open_modal(
         TXT_ESCORT_TITLE,
         TXT_ESCORT_BODY,
         accept_lbl,
-        TXT_CHOICE_NUDE,
+        option_lbl,
         TXT_CHOICE_DECLINE,
     );
     tracing::info!(
@@ -527,6 +540,7 @@ pub fn open_crib_choice_modal() {
     }
     PENDING_CHOICE.store(CHOICE_NONE, Ordering::Release);
     MODAL_FROM_MISSION.store(false, Ordering::Release);
+    ACCEPT_IS_NUDE.store(false, Ordering::Release);
     MODAL_KIND.store(MODAL_KIND_CRIB, Ordering::Release);
     MODAL_PENDING_OPEN.store(true, Ordering::Release);
     crate::undress::request_open_modal(
@@ -654,7 +668,7 @@ pub extern "system" fn hook_ui_event_dispatch(bus: usize, event: usize) {
             let data = unsafe { rd::<usize>(event + 0x18) }.unwrap_or(0);
             if is_valid_ptr(data) {
                 let hash = unsafe { rd::<u32>(data + 0x08) }.unwrap_or(0);
-                if let Some(choice) = map_feed_event_hash(hash) {
+                if let Some(choice) = map_feed_event_hash(hash, ACCEPT_IS_NUDE.load(Ordering::Acquire)) {
                     let code = match choice {
                         KitchenChoice::Bikini => CHOICE_BIKINI,
                         KitchenChoice::Nude => CHOICE_NUDE,
@@ -682,9 +696,18 @@ mod tests {
 
     #[test]
     fn maps_native_feed_event_hashes() {
-        assert_eq!(map_feed_event_hash(HASH_FEED_ACCEPT), Some(KitchenChoice::Bikini));
-        assert_eq!(map_feed_event_hash(HASH_FEED_OPTION), Some(KitchenChoice::Nude));
-        assert_eq!(map_feed_event_hash(HASH_FEED_BACK), Some(KitchenChoice::Decline));
-        assert_eq!(map_feed_event_hash(0xDEAD_BEEF), None);
+        // Mandy's dialogs: her bikini on A, nude on X.
+        assert_eq!(map_feed_event_hash(HASH_FEED_ACCEPT, false), Some(KitchenChoice::Bikini));
+        assert_eq!(map_feed_event_hash(HASH_FEED_OPTION, false), Some(KitchenChoice::Nude));
+        assert_eq!(map_feed_event_hash(HASH_FEED_BACK, false), Some(KitchenChoice::Decline));
+        assert_eq!(map_feed_event_hash(0xDEAD_BEEF, false), None);
+        // Every other partner (VISF+ 2.3.1): nude on A, the outfit on X; B still declines.
+        assert_eq!(map_feed_event_hash(HASH_FEED_ACCEPT, true), Some(KitchenChoice::Nude));
+        assert_eq!(map_feed_event_hash(HASH_FEED_OPTION, true), Some(KitchenChoice::Bikini));
+        assert_eq!(map_feed_event_hash(HASH_FEED_BACK, true), Some(KitchenChoice::Decline));
+        assert_eq!(map_feed_event_hash(0xDEAD_BEEF, true), None);
+        // ...and the labels say so, for a woman and for a man.
+        assert_eq!(companion_choice_labels(false), (TXT_CHOICE_NUDE, TXT_CHOICE_KEEP_OUTFIT));
+        assert_eq!(companion_choice_labels(true), (TXT_CHOICE_NUDE, TXT_CHOICE_KEEP_OUTFITS_MALE));
     }
 }

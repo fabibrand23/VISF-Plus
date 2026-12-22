@@ -1,0 +1,17 @@
+[package]
+name = "visf-plus-bridge"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Answers to the module name bbc_mods.dll and hands the plugin SDK calls to VISF+.dll"
+
+[lib]
+name = "bbc_mods"
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

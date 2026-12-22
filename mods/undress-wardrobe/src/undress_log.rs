@@ -496,16 +496,7 @@ fn worn_trace(base: usize) -> String {
 }
 
 fn writer() {
-    let path = std::env::current_exe().ok().and_then(|e| {
-        let dir = e.parent()?;
-        let root = if dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("bin")) {
-            dir.parent().unwrap_or(dir)
-        } else {
-            dir
-        };
-        Some(root.join("logs").join("undress-log.txt"))
-    });
-    let Some(path) = path else { return };
+    let Some(path) = bbc_mods::paths::log_file("undress-log.txt") else { return };
     let _ = std::fs::create_dir_all(path.parent().unwrap_or(std::path::Path::new(".")));
     let Ok(mut file) = std::fs::File::create(&path) else { return };
     let _ = writeln!(file, "undress log (read-only); base {:#x}", BASE.load(Ordering::Relaxed));

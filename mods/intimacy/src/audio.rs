@@ -203,6 +203,24 @@ impl VocalMood {
             Self::SlowSex
         }
     }
+
+    /// The mood her built-in voice clips follow. Upstream VISF 0.1.9 marks cunnilingus /
+    /// facesitting positions as oral (`MaleToFemale`: his mouth works, hers is free); she is the one
+    /// enjoying it then, so her clips are moans by the position's pace instead of muffled oral
+    /// sounds. Every other position keeps its mood.
+    pub fn for_her_voice(self, oral_role: OralRole, stage_id: &str, stage_label: &str) -> Self {
+        if self != Self::Oral || oral_role != OralRole::MaleToFemale {
+            return self;
+        }
+        let s = format!("{} {}", stage_id.to_ascii_lowercase(), stage_label.to_ascii_lowercase());
+        if s.contains("kiss") || s.contains("foreplay") {
+            Self::ForeplayKiss
+        } else if s.contains("fast") || s.contains("press") || s.contains("cowgirl") {
+            Self::FastSex
+        } else {
+            Self::SlowSex
+        }
+    }
 }
 
 /// Verified size: `0x140E815B2` reads `ymm1` from `[params + 0x1E9..+0x209]` and `0x142A9CBA0`
@@ -225,6 +243,8 @@ struct AudioState {
     actor0: usize,
     actor1: usize,
     mood: VocalMood,
+    /// The mood of her built-in voice clips (`VocalMood::for_her_voice`).
+    her_mood: VocalMood,
     oral_role: OralRole,
     speed: f32,
     next_actor0_ms: u64,
@@ -241,6 +261,53 @@ struct AudioState {
     logged_ok0: u32,
     logged_ok1: u32,
     last_fail_log_ms: u64,
+    /// VISF Teleport Edition: scene start (build-up intensity), female contexts that failed to play
+    /// on this voice (bit per `ctx_bit`), consecutive quick double-moans, and built-in clips played.
+    scene_start_ms: u64,
+    female_ctx_blocked: u8,
+    burst_streak: u8,
+    bundled_played: u64,
+    /// Orgasm start (`0` = none) and whether her current native beat must be cut for the orgasm clip.
+    climax_start_ms: u64,
+    climax_cut_native: bool,
+}
+
+/// Bit for a female native context in `AudioState::female_ctx_blocked` (`0` = never blocked).
+const fn ctx_bit(ctx: u32) -> u8 {
+    match ctx {
+        CTX_SIGH_LOW => 1,
+        CTX_SIGH_HIGH => 2,
+        CTX_LAUGH_INTIMATE => 4,
+        CTX_KISS => 8,
+        _ => 0,
+    }
+}
+
+/// Build-up intensity `0.0..=1.0` over the first 2 minutes of a scene.
+pub fn build_up_intensity(elapsed_ms: u64) -> f32 {
+    (elapsed_ms as f32 / 120_000.0).clamp(0.0, 1.0)
+}
+
+/// Weighted female context table per mood for "Extra Voice Variety" (weights sum to 100).
+pub const fn variety_table(mood: VocalMood) -> &'static [(u32, u32)] {
+    match mood {
+        VocalMood::ForeplayKiss => &[
+            (CTX_MOAN_INTIMATE, 52),
+            (CTX_KISS, 20),
+            (CTX_SIGH_LOW, 14),
+            (CTX_LAUGH_INTIMATE, 8),
+            (CTX_SIGH_HIGH, 6),
+        ],
+        VocalMood::Oral => &[(CTX_MOAN_INTIMATE, 76), (CTX_KISS, 10), (CTX_SIGH_LOW, 8), (CTX_SIGH_HIGH, 6)],
+        VocalMood::SlowSex => &[
+            (CTX_MOAN_INTIMATE, 68),
+            (CTX_SIGH_LOW, 11),
+            (CTX_SIGH_HIGH, 11),
+            (CTX_KISS, 5),
+            (CTX_LAUGH_INTIMATE, 5),
+        ],
+        VocalMood::FastSex => &[(CTX_MOAN_INTIMATE, 80), (CTX_SIGH_HIGH, 20)],
+    }
 }
 
 impl AudioState {
@@ -256,6 +323,7 @@ impl AudioState {
             actor0: 0,
             actor1: 0,
             mood: VocalMood::ForeplayKiss,
+            her_mood: VocalMood::ForeplayKiss,
             oral_role: OralRole::None,
             speed: 1.0,
             next_actor0_ms: 0,
@@ -272,7 +340,117 @@ impl AudioState {
             logged_ok0: 0,
             logged_ok1: 0,
             last_fail_log_ms: 0,
+            scene_start_ms: 0,
+            female_ctx_blocked: 0,
+            burst_streak: 0,
+            bundled_played: 0,
+            climax_start_ms: 0,
+            climax_cut_native: false,
         }
+    }
+
+    /// Orgasm voice schedule for the running orgasm (see `pick_climax_at`).
+    fn pick_climax(&mut self, is_female: bool, now_ms: u64) -> (u32, u64) {
+        let el = now_ms.saturating_sub(self.climax_start_ms);
+        self.pick_climax_at(is_female, el, crate::climax::total_ms())
+    }
+
+    /// Native orgasm voice schedule built only from verified intimacy contexts: a tightening build-up,
+    /// a continuous peak of back-to-back moans and high sighs, then a soft afterglow. For her this is
+    /// the fallback / continuation around the built-in orgasm clip; for Jason it is his orgasm.
+    fn pick_climax_at(&mut self, is_female: bool, el: u64, total_ms: u64) -> (u32, u64) {
+        use crate::climax::{ClimaxPhase, build_ms_of, is_long, phase_at_of};
+        let long = is_long();
+        let build_ms = |total: u64| build_ms_of(total, long);
+        let phase = match phase_at_of(el, total_ms, long) {
+            ClimaxPhase::Return | ClimaxPhase::Done => ClimaxPhase::Afterglow,
+            p => p,
+        };
+        let r = self.next_u32() % 100;
+        let blocked = if is_female { self.female_ctx_blocked } else { 0 };
+        let ok = |c: u32| ctx_bit(c) & blocked == 0;
+        let or_moan = |c: u32| if ok(c) { c } else { CTX_MOAN_INTIMATE };
+        let (ctx, lo, hi) = match (phase, is_female) {
+            (ClimaxPhase::Build, true) => {
+                let u = (el as f32 / build_ms(total_ms) as f32).clamp(0.0, 1.0);
+                let lo = 700.0 + (380.0 - 700.0) * u;
+                let hi = 950.0 + (520.0 - 950.0) * u;
+                let c = if r < 80 { CTX_MOAN_INTIMATE } else { or_moan(CTX_SIGH_HIGH) };
+                (c, lo as u64, hi as u64)
+            }
+            (ClimaxPhase::Peak, true) => {
+                let c = if r < 84 { CTX_MOAN_INTIMATE } else { or_moan(CTX_SIGH_HIGH) };
+                (c, 300, 460)
+            }
+            (ClimaxPhase::Afterglow, true) => {
+                let c = if r < 45 {
+                    or_moan(CTX_SIGH_LOW)
+                } else if r < 65 {
+                    or_moan(CTX_LAUGH_INTIMATE)
+                } else if r < 80 {
+                    or_moan(CTX_SIGH_HIGH)
+                } else {
+                    CTX_MOAN_INTIMATE
+                };
+                (c, 1900, 3200)
+            }
+            (ClimaxPhase::Build, false) => (if r < 70 { CTX_MOAN_INTIMATE } else { CTX_SIGH_HIGH }, 1100, 1700),
+            (ClimaxPhase::Peak, false) => (if r < 60 { CTX_MOAN_INTIMATE } else { CTX_SIGH_HIGH }, 700, 1100),
+            (ClimaxPhase::Afterglow, false) => (if r < 70 { CTX_SIGH_LOW } else { CTX_MOAN_INTIMATE }, 2600, 4000),
+            (ClimaxPhase::Return | ClimaxPhase::Done, _) => (CTX_SIGH_LOW, 2600, 4000), // mapped to Afterglow above
+        };
+        (ctx, self.rand_range_ms(lo, hi))
+    }
+
+    /// Female native pick: stock behaviour when "Extra Voice Variety" is off; otherwise a wider,
+    /// mood-weighted context mix (skipping contexts this voice failed to play), occasional quick
+    /// double-moans and breathers, and delays that tighten as the scene builds up.
+    fn pick_female(&mut self, now_ms: u64) -> (u32, u64) {
+        if !crate::voice_pack::variety_enabled() {
+            return self.pick_context_and_delay(true);
+        }
+        let (base_ctx, base_delay) = self.pick_context_and_delay(true);
+        let table = variety_table(self.mood);
+        let allowed: u32 = table.iter().filter(|(c, _)| ctx_bit(*c) & self.female_ctx_blocked == 0).map(|(_, w)| *w).sum();
+        let ctx = if allowed == 0 {
+            base_ctx
+        } else {
+            let mut roll = self.next_u32() % allowed;
+            let mut pick = CTX_MOAN_INTIMATE;
+            for &(c, w) in table {
+                if ctx_bit(c) & self.female_ctx_blocked != 0 {
+                    continue;
+                }
+                if roll < w {
+                    pick = c;
+                    break;
+                }
+                roll -= w;
+            }
+            pick
+        };
+        let intensity = build_up_intensity(now_ms.saturating_sub(self.scene_start_ms));
+        let r = self.next_u32() % 100;
+        let burst_chance = match self.mood {
+            VocalMood::FastSex => 26,
+            VocalMood::SlowSex => 18,
+            _ => 10,
+        };
+        let delay = if ctx == CTX_MOAN_INTIMATE && self.burst_streak < 2 && r < burst_chance {
+            // Quick follow-up moan (never more than 2 in a row).
+            self.burst_streak += 1;
+            self.rand_range_ms(380, 640)
+        } else if self.mood != VocalMood::FastSex && r >= 93 {
+            // Natural breather pause.
+            self.burst_streak = 0;
+            self.rand_range_ms(2200, 3400)
+        } else {
+            self.burst_streak = 0;
+            let jitter = 0.85 + (self.next_u32() % 31) as f32 / 100.0; // 0.85..1.15
+            let tighten = 1.0 - 0.25 * intensity;
+            ((base_delay as f32) * jitter * tighten).clamp(420.0, 6500.0) as u64
+        };
+        (ctx, delay)
     }
 
     #[inline]
@@ -464,6 +642,7 @@ pub fn start_scene_audio(
         s.actor0 = actor0;
         s.actor1 = actor1;
         s.mood = mood;
+        s.her_mood = mood.for_her_voice(oral_role, stage_id, stage_label);
         s.oral_role = oral_role;
         s.speed = speed.clamp(0.4, 2.5);
         s.rng ^= now_ms.wrapping_mul(0x517C_C1B7_2722_0A95);
@@ -482,7 +661,15 @@ pub fn start_scene_audio(
         s.banks_ready_logged = false;
         s.banks_pin_ms = now_ms;
         s.last_fail_log_ms = 0;
+        s.scene_start_ms = now_ms;
+        s.female_ctx_blocked = 0;
+        s.burst_streak = 0;
+        s.bundled_played = 0;
+        s.climax_start_ms = 0;
+        s.climax_cut_native = false;
     }
+    crate::voice_pack::begin_scene(actor1, now_ms);
+    crate::scene_sfx::set_mood(Some(mood));
     LAST_VOCAL_MS[0].store(0, Ordering::Relaxed);
     LAST_VOCAL_MS[1].store(0, Ordering::Relaxed);
     LAST_VOCAL_CTX[0].store(0, Ordering::Relaxed);
@@ -492,6 +679,13 @@ pub fn start_scene_audio(
         "intimacy[audio]: armed native 3D ped vocalizations (mood={mood:?}, speed={speed:.2}x, api_verified={})",
         speech_api_verified()
     );
+}
+
+/// The running scene's mood for her voice clips (as the voice packs' mood index) and its speed:
+/// what the extra girl's own moans follow. `None` when no scene runs.
+pub fn scene_mood_and_speed() -> Option<(usize, f32)> {
+    let s = STATE.try_lock().ok()?;
+    s.active.then_some((s.her_mood as usize, s.speed))
 }
 
 /// Updates mood/pacing when switching positions mid-scene (cuts stale vocalizations smoothly on next tick).
@@ -510,8 +704,11 @@ pub fn update_stage(
         }
         let mood_changed = s.mood != mood || s.oral_role != oral_role;
         s.mood = mood;
+        crate::scene_sfx::set_mood(Some(mood));
+        s.her_mood = mood.for_her_voice(oral_role, stage_id, stage_label);
         s.oral_role = oral_role;
         s.speed = speed.clamp(0.4, 2.5);
+        crate::voice_pack::on_stage_change(now_ms);
         // Pull actor1 in promptly on any position change (never leave her waiting out a stale 2-3s timer).
         let cap1 = now_ms.saturating_add(220);
         if s.next_actor1_ms > cap1 {
@@ -533,8 +730,49 @@ pub fn update_speed(speed: f32) {
     }
 }
 
+/// Orgasm starts: her built-in orgasm clip plays right away (native climax voices if none is
+/// available), Jason follows. Returns the clip length (ms) so the animation can match it.
+pub fn start_climax(now_ms: u64, long: bool) -> Option<u64> {
+    let Ok(mut s) = STATE.lock() else { return None };
+    if !s.active {
+        return None;
+    }
+    let clip_ms = if long { crate::voice_pack::play_long_orgasm(now_ms) } else { crate::voice_pack::play_orgasm(now_ms) };
+    s.climax_start_ms = now_ms.max(1);
+    s.climax_cut_native = clip_ms.is_some();
+    s.burst_streak = 0;
+    s.next_actor1_ms = now_ms;
+    s.next_actor0_ms = now_ms.saturating_add(900);
+    if clip_ms.is_some() {
+        s.bundled_played += 1;
+        LAST_VOCAL_MS[1].store(now_ms, Ordering::Relaxed);
+        LAST_VOCAL_CTX[1].store(CTX_MOAN_INTIMATE, Ordering::Relaxed);
+    }
+    tracing::info!("intimacy[audio]: {}orgasm started (built-in clip: {clip_ms:?} ms)", if long { "long " } else { "" });
+    clip_ms
+}
+
+/// Orgasm over: back to the position's normal voices. `cut_clip` stops her orgasm clip at once
+/// (position change / scene end); at the natural end the clip has already finished.
+pub fn stop_climax(now_ms: u64, cut_clip: bool) {
+    if cut_clip {
+        crate::voice_pack::stop();
+    }
+    if let Ok(mut s) = STATE.lock() {
+        if s.climax_start_ms == 0 {
+            return;
+        }
+        s.climax_start_ms = 0;
+        s.climax_cut_native = false;
+        s.next_actor1_ms = s.next_actor1_ms.min(now_ms.saturating_add(600));
+    }
+    tracing::info!("intimacy[audio]: orgasm finished (cut_clip={cut_clip})");
+}
+
 /// Requests immediate clean stop of all active intimacy vocalizations on the main/script thread.
 pub fn request_stop_scene_audio() {
+    crate::voice_pack::stop();
+    crate::scene_sfx::set_mood(None);
     if let Ok(mut s) = STATE.lock() {
         if s.active || s.banks_pinned || s.handle0.0[0] != 0 || s.handle1.0[0] != 0 {
             s.active = false;
@@ -993,17 +1231,49 @@ pub fn tick_on_main_thread(now_ms: u64) {
 
     // Actor 1 (Mandy / female partner — loaded `lucia_01`/`lucia_02` native VOFX)
     if s.actor1 != 0 && (lucia_ready || pin_timeout_ok) && now_ms >= s.next_actor1_ms {
+        if s.climax_cut_native {
+            // Her orgasm clip just started: cut the current native beat so the two never overlap.
+            s.climax_cut_native = false;
+            unsafe { stop_and_release_handle(b, &mut s.handle1) };
+        }
+        // "Native GTA Moans" off (default): her own ped moans never play, only the built-in clips.
+        let native = crate::voice_pack::native_moans_enabled();
+        if !native && s.handle1.0[0] != 0 {
+            unsafe { stop_and_release_handle(b, &mut s.handle1) };
+        }
         let still_playing = unsafe { is_handle_playing(b, &s.handle1) };
-        if still_playing {
-            // Let the current breath/moan finish cleanly before scheduling the next beat.
+        let talk_roll = s.next_u32() % 100;
+        let moan_roll = s.next_u32() % 100;
+        if still_playing || crate::voice_pack::is_busy(now_ms) {
+            // Let the current breath/moan (native or built-in clip) finish cleanly before the next beat.
             s.next_actor1_ms = now_ms.saturating_add(160);
+        } else if s.climax_start_ms == 0
+            && (!native || s.logged_ok1 > 0)
+            && crate::voice_pack::try_female_beat(s.her_mood as usize, s.speed, talk_roll, moan_roll, native, now_ms)
+        {
+            // Built-in moan variation or dirty-talk phrase; `is_busy` holds the next beat until it
+            // ends, then a natural pause follows (longer when only built-in clips are used).
+            s.bundled_played += 1;
+            LAST_VOCAL_MS[1].store(now_ms, Ordering::Relaxed);
+            LAST_VOCAL_CTX[1].store(CTX_MOAN_INTIMATE, Ordering::Relaxed);
+            let (lo, hi) = if native { (250, 900) } else { crate::voice_pack::rest_gap_range(s.her_mood as usize) };
+            let gap = s.rand_range_ms(lo, hi);
+            s.next_actor1_ms = now_ms.saturating_add(gap);
+            if s.bundled_played <= 3 {
+                tracing::info!("intimacy[audio]: actor1 built-in clip #{} (mood={:?})", s.bundled_played, s.mood);
+            }
+        } else if !native {
+            // Nothing built-in to play right now (e.g. the quiet afterglow after her orgasm clip).
+            s.next_actor1_ms = now_ms.saturating_add(300);
         } else {
-            let (ctx, delay) = if s.logged_ok1 == 0 {
+            let (ctx, delay) = if s.climax_start_ms != 0 {
+                s.pick_climax(true, now_ms)
+            } else if s.logged_ok1 == 0 {
                 // Guarantee Mandy's very first vocalization is an unmistakable moan (never a tiny 200ms kiss).
                 let (_, d) = s.pick_context_and_delay(true);
                 (CTX_MOAN_INTIMATE, d)
             } else {
-                s.pick_context_and_delay(true)
+                s.pick_female(now_ms)
             };
             let (voice, bank_idx) = s.pick_pinned_voice(true);
             let pinned_slot = if s.bank_status[bank_idx] == 3 {
@@ -1032,6 +1302,12 @@ pub fn tick_on_main_thread(now_ms: u64) {
                 }
             } else {
                 s.played_fail += 1;
+                // Extra-variety contexts this voice bank lacks are dropped for the rest of the scene and
+                // retried quickly as a moan, so variety never causes silent gaps.
+                if rc != 0x1F && ctx_bit(ctx) != 0 && crate::voice_pack::variety_enabled() {
+                    s.female_ctx_blocked |= ctx_bit(ctx);
+                    s.next_actor1_ms = now_ms.saturating_add(120);
+                }
                 if now_ms.saturating_sub(s.last_fail_log_ms) >= 3000 {
                     s.last_fail_log_ms = now_ms;
                     tracing::warn!(
@@ -1043,13 +1319,22 @@ pub fn tick_on_main_thread(now_ms: u64) {
         }
     }
 
-    // Actor 0 (Jason — loaded `jason_01`/`jason_02` native VOFX)
-    if s.actor0 != 0 && (jason_ready || pin_timeout_ok) && now_ms >= s.next_actor0_ms {
+    // Actor 0 (Jason — loaded `jason_01`/`jason_02` native VOFX). Heard only with "Native GTA Moans"
+    // and "Jason Voice" on; otherwise he stays silent (a beat already playing is cut).
+    let jason_voice = crate::voice_pack::native_moans_enabled() && crate::voice_pack::jason_voice_enabled();
+    if !jason_voice && s.handle0.0[0] != 0 {
+        unsafe { stop_and_release_handle(b, &mut s.handle0) };
+    }
+    if jason_voice && s.actor0 != 0 && (jason_ready || pin_timeout_ok) && now_ms >= s.next_actor0_ms {
         let still_playing = unsafe { is_handle_playing(b, &s.handle0) };
         if still_playing {
             s.next_actor0_ms = now_ms.saturating_add(180);
         } else {
-            let (ctx, delay) = s.pick_context_and_delay(false);
+            let (ctx, delay) = if s.climax_start_ms != 0 {
+                s.pick_climax(false, now_ms)
+            } else {
+                s.pick_context_and_delay(false)
+            };
             let (voice, bank_idx) = s.pick_pinned_voice(false);
             let pinned_slot = if s.bank_status[bank_idx] == 3 {
                 unsafe { PINNED_BANK_REFS[bank_idx].slot_handle }
@@ -1094,9 +1379,75 @@ mod tests {
     use super::*;
 
     #[test]
+    fn variety_tables_sum_to_100_and_only_use_intimacy_contexts() {
+        for m in [VocalMood::ForeplayKiss, VocalMood::Oral, VocalMood::SlowSex, VocalMood::FastSex] {
+            let t = variety_table(m);
+            assert_eq!(t.iter().map(|(_, w)| *w).sum::<u32>(), 100, "{m:?}");
+            for (c, _) in t {
+                assert!(is_intimacy_speech_context(*c), "{m:?} uses non-intimacy ctx {c:#x}");
+            }
+            assert!(t.iter().any(|(c, _)| *c == CTX_MOAN_INTIMATE));
+        }
+        assert_eq!(ctx_bit(CTX_MOAN_INTIMATE), 0, "moan must never be blockable");
+    }
+
+    #[test]
+    fn variety_pick_stays_in_bounds_and_respects_blocked_contexts() {
+        let mut s = AudioState::new();
+        s.scene_start_ms = 0;
+        s.female_ctx_blocked = ctx_bit(CTX_SIGH_LOW) | ctx_bit(CTX_SIGH_HIGH) | ctx_bit(CTX_KISS) | ctx_bit(CTX_LAUGH_INTIMATE);
+        for mood in [VocalMood::ForeplayKiss, VocalMood::Oral, VocalMood::SlowSex, VocalMood::FastSex] {
+            s.mood = mood;
+            for i in 0..500u64 {
+                let (ctx, d) = s.pick_female(i * 977);
+                assert_eq!(ctx, CTX_MOAN_INTIMATE, "blocked ctx picked in {mood:?}");
+                assert!((380..=6500).contains(&d), "delay {d} out of range");
+            }
+        }
+        assert_eq!(build_up_intensity(0), 0.0);
+        assert_eq!(build_up_intensity(600_000), 1.0);
+    }
+
+    #[test]
+    fn climax_schedule_builds_peaks_and_relaxes() {
+        let mut s = AudioState::new();
+        let total = 15_000;
+        let avg = |s: &mut AudioState, at: u64, female: bool| -> u64 {
+            (0..200).map(|_| s.pick_climax_at(female, at, total).1).sum::<u64>() / 200
+        };
+        let build_start = avg(&mut s, 0, true);
+        let build_end = avg(&mut s, crate::climax::BUILD_MS - 50, true);
+        let peak = avg(&mut s, crate::climax::BUILD_MS + 2_000, true);
+        let after = avg(&mut s, total - crate::climax::RETURN_MS - 1_000, true);
+        let done = avg(&mut s, total + 5_000, true);
+        assert!(build_start > build_end, "build-up tightens ({build_start} -> {build_end})");
+        assert!(peak <= build_end, "peak is the densest");
+        assert!(after > 1_500, "afterglow relaxes");
+        assert!(done > 1_500, "return / done map to afterglow");
+        // Blocked contexts fall back to moans; everything stays an intimacy context.
+        s.female_ctx_blocked = 0xFF;
+        for t in [0u64, 5_000, 12_000, 14_500, 20_000] {
+            for _ in 0..100 {
+                let (c, _) = s.pick_climax_at(true, t, total);
+                assert_eq!(c, CTX_MOAN_INTIMATE);
+                let (m, _) = s.pick_climax_at(false, t, total);
+                assert!(is_intimacy_speech_context(m));
+            }
+        }
+    }
+
+    #[test]
     fn mood_classification_matches_all_stage_types() {
         assert_eq!(VocalMood::classify("01_kiss_foreplay", "Standing Kiss & Foreplay", 0.0), VocalMood::ForeplayKiss);
         assert_eq!(VocalMood::classify("02_kneel_oral", "Kneeling Oral", 1.0), VocalMood::Oral);
+        // Her voice: muffled only when her own mouth is busy.
+        let m2f = OralRole::MaleToFemale;
+        assert_eq!(VocalMood::Oral.for_her_voice(m2f, "04_bed_cunnilingus", "Bed Cunnilingus"), VocalMood::SlowSex);
+        assert_eq!(VocalMood::Oral.for_her_voice(m2f, "06_cunnilingus_foreplay", "Cunnilingus (Foreplay)"), VocalMood::ForeplayKiss);
+        assert_eq!(VocalMood::Oral.for_her_voice(m2f, "10_facesitting_fast", "Facesitting"), VocalMood::FastSex);
+        assert_eq!(VocalMood::Oral.for_her_voice(OralRole::FemaleToMale, "02_kneel_oral", "Kneeling Oral"), VocalMood::Oral);
+        assert_eq!(VocalMood::Oral.for_her_voice(OralRole::Mutual69, "05_sixty_nine", "69"), VocalMood::Oral);
+        assert_eq!(VocalMood::SlowSex.for_her_voice(m2f, "x", "y"), VocalMood::SlowSex);
         assert_eq!(VocalMood::classify("03_missionary_slow", "Missionary (Slow)", 0.0), VocalMood::SlowSex);
         assert_eq!(VocalMood::classify("04_missionary_fast", "Missionary (Fast)", 0.0), VocalMood::FastSex);
         assert_eq!(VocalMood::classify("05_mating_press", "Mating Press", 0.0), VocalMood::FastSex);

@@ -1,0 +1,4 @@
+01_standing_solo_slow | Standing Solo (Slow)
+02_standing_solo_belly | Standing Solo (Belly)
+03_standing_solo_behind | Standing Solo (Behind)
+04_standing_solo_wide | Standing Solo (Wide)

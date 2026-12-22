@@ -10,7 +10,7 @@
 //! `lucia@moods@layering`), where 74/76 `FacialTranslation` DOF IDs are shared identically across male and female rigs.
 
 use std::f32::consts::TAU;
-use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use crate::audio::{CTX_KISS, CTX_LAUGH_INTIMATE, VocalMood};
 use crate::pack::OralRole;
@@ -258,6 +258,7 @@ pub fn set_anim_time(t_secs: f32) {
 
 /// Resets expression state when a scene ends.
 pub fn clear() {
+    clear_solo_vocals();
     CUR_ORAL_BITS.store(0, Ordering::Relaxed);
     PREV_ORAL_BITS.store(0, Ordering::Relaxed);
     CUR_ORAL_ROLE.store(OralRole::None as u8, Ordering::Relaxed);
@@ -665,9 +666,450 @@ pub unsafe fn inject_actor_facial_dofs(frame_proxy: usize, actor_idx: usize, now
     scalar_hits
 }
 
+// ============================================================================
+// The extra girls' faces (VISF+ 2.4.0)
+// ============================================================================
+//
+// A girl who pleasures herself next to the scene (a solo slot of `skeleton`) gets the face the
+// scene's woman has: eyes closed or half closed with a flutter, brows raised, the mouth opening
+// with her own moans, and all of it stronger while she has an orgasm. `extra_girl` tells this
+// module when a clip of hers starts and how long it is; the hook that drives the actors' faces
+// writes hers too (`skeleton::hook_expr_process_all`).
+
+/// One per solo slot (`skeleton::SOLO_SLOTS`).
+const SOLO_FACES: usize = crate::skeleton::POSE_SLOTS;
+// Each independent pair has its own stage and clock, even with no player scene.
+struct PairFace {
+    time: AtomicU32, speed: AtomicU32, mood: AtomicU8, open: AtomicU32, role: AtomicU8,
+}
+static PAIR_FACE: [PairFace; crate::skeleton::SOLO_SLOTS] = [const { PairFace {
+    time: AtomicU32::new(0), speed: AtomicU32::new(1.0f32.to_bits()), mood: AtomicU8::new(MOOD_SLOW),
+    open: AtomicU32::new(0), role: AtomicU8::new(0),
+} }; crate::skeleton::SOLO_SLOTS];
+
+pub fn pair_stage(slot: usize, stage: &crate::pack::Stage) {
+    let face = &PAIR_FACE[slot];
+    face.mood.store(mood_to_u8(VocalMood::classify(&stage.id, &stage.label, stage.oral_mouth_open)), Ordering::Relaxed);
+    face.open.store(stage.oral_mouth_open.clamp(0.0, 1.25).to_bits(), Ordering::Relaxed);
+    face.role.store(stage.oral_role as u8, Ordering::Relaxed);
+    pair_time(slot, 0.0, stage.default_speed);
+}
+
+pub fn pair_time(slot: usize, elapsed: f32, speed: f32) {
+    PAIR_FACE[slot].speed.store(speed.to_bits(), Ordering::Relaxed);
+    PAIR_FACE[slot].time.store(elapsed.to_bits(), Ordering::Release);
+}
+
+/// When the clip she moans started and ends (0 = none), and whether it is an orgasm.
+static SOLO_VOCAL_START: [AtomicU64; SOLO_FACES] = [const { AtomicU64::new(0) }; SOLO_FACES];
+static SOLO_VOCAL_END: [AtomicU64; SOLO_FACES] = [const { AtomicU64::new(0) }; SOLO_FACES];
+static SOLO_VOCAL_STRONG: [AtomicU8; SOLO_FACES] = [const { AtomicU8::new(0) }; SOLO_FACES];
+static SOLO_FACE_HITS: [AtomicU64; SOLO_FACES] = [const { AtomicU64::new(0) }; SOLO_FACES];
+
+/// `extra_girl`: the girl in `slot` starts a moan (`strong`: an orgasm) of `clip_ms`.
+pub fn solo_vocal(slot: usize, now_ms: u64, clip_ms: u64, strong: bool) {
+    if slot < SOLO_FACES {
+        SOLO_VOCAL_STRONG[slot].store(strong as u8, Ordering::Relaxed);
+        SOLO_VOCAL_END[slot].store(now_ms.saturating_add(clip_ms), Ordering::Relaxed);
+        SOLO_VOCAL_START[slot].store(now_ms, Ordering::Release);
+    }
+}
+
+/// Scene end (or she is gone): no clip of hers is playing any more.
+pub fn clear_solo_vocals() {
+    for slot in 0..crate::skeleton::SOLO_SLOTS {
+        SOLO_VOCAL_START[slot].store(0, Ordering::Relaxed);
+        SOLO_VOCAL_END[slot].store(0, Ordering::Relaxed);
+        SOLO_VOCAL_STRONG[slot].store(0, Ordering::Relaxed);
+        SOLO_FACE_HITS[slot].store(0, Ordering::Relaxed);
+    }
+}
+
+/// How often the face of the girl in `slot` was written since the scene started (diagnostics).
+pub fn solo_face_hits(slot: usize) -> u64 {
+    SOLO_FACE_HITS.get(slot).map_or(0, |h| h.load(Ordering::Relaxed))
+}
+
+/// Pure: how much her voice opens her mouth, 0..1, `elapsed_ms` into a clip of `clip_ms`: nothing
+/// outside the clip; in it a breath rhythm (about 1.2 waves a second) that comes in over 200 ms
+/// and goes out over the last 350 ms. An orgasm (`strong`) holds it high the whole time.
+pub fn solo_vocal_env(elapsed_ms: u64, clip_ms: u64, strong: bool) -> f32 {
+    if clip_ms == 0 || elapsed_ms >= clip_ms {
+        return 0.0;
+    }
+    let t = elapsed_ms as f32;
+    let fade_in = smoothstep01(t / 200.0);
+    let fade_out = smoothstep01((clip_ms - elapsed_ms) as f32 / 350.0);
+    let wave = 0.5 + 0.5 * (t / 1000.0 * TAU * 1.2 - 1.2).sin();
+    let level = if strong { 0.72 + 0.28 * wave } else { 0.30 + 0.70 * wave };
+    (level * fade_in * fade_out).clamp(0.0, 1.0)
+}
+
+/// Pure: the mood her face is drawn in: an orgasm is the fast mood; else the scene's pace, where
+/// kissing and oral scenes (which have a mouth shape of their own for the pair) count as slow.
+fn solo_mood(scene_mood: u8, strong: bool) -> u8 {
+    if strong || scene_mood == MOOD_FAST { MOOD_FAST } else { MOOD_SLOW }
+}
+
+/// The face of the girl in `slot` right now: a woman's face in the scene's pace, her blinking
+/// and breathing shifted by her slot so that no two girls move alike, the mouth driven by her
+/// own clip.
+fn evaluate_solo_pose(slot: usize, now_ms: u64) -> FacePose {
+    let start = SOLO_VOCAL_START[slot].load(Ordering::Acquire);
+    let end = SOLO_VOCAL_END[slot].load(Ordering::Relaxed);
+    let strong = SOLO_VOCAL_STRONG[slot].load(Ordering::Relaxed) != 0;
+    let playing = start != 0 && now_ms >= start && now_ms < end;
+    let env = if playing { solo_vocal_env(now_ms - start, end - start, strong) } else { 0.0 };
+    let speed = f32::from_bits(SPEED_BITS.load(Ordering::Relaxed)).clamp(0.4, 2.5);
+    if let Some(idx) = slot.checked_sub(crate::skeleton::SOLO_SLOTS) {
+        let face = &PAIR_FACE[idx / 2];
+        let time = f32::from_bits(face.time.load(Ordering::Acquire));
+        let mood = if strong && playing { MOOD_FAST } else { face.mood.load(Ordering::Relaxed) };
+        return eval_mood_pose(idx % 2, mood, f32::from_bits(face.open.load(Ordering::Relaxed)),
+            OralRole::from_u8(face.role.load(Ordering::Relaxed)), time,
+            f32::from_bits(face.speed.load(Ordering::Relaxed)), env, 0);
+    }
+    let anim_t = f32::from_bits(ANIM_TIME_BITS.load(Ordering::Relaxed)) + 1.9 * (slot as f32 + 1.0);
+    let mood = solo_mood(CUR_MOOD.load(Ordering::Relaxed), strong && playing);
+    eval_mood_pose(1, mood, 0.0, OralRole::None, anim_t, speed, env, 0)
+}
+
+/// Writes the face of the extra girl in `slot` into her live `crFrame` (`[frame_proxy + 0x20]`)
+/// right before `crExpressions::ProcessAll` runs, exactly as `inject_actor_facial_dofs` writes an
+/// actor's. Returns the number of DOFs written.
+pub unsafe fn inject_solo_facial_dofs(frame_proxy: usize, slot: usize, now_ms: u64) -> usize {
+    if slot >= SOLO_FACES {
+        return 0;
+    }
+    let Some(cr_frame) = (unsafe { rd::<usize>(frame_proxy + 0x20) }).filter(|&p| is_valid_ptr(p)) else {
+        return 0;
+    };
+    let (Some(dof_values), Some(desc)) = (unsafe { rd::<usize>(cr_frame) }, unsafe { rd::<usize>(cr_frame + 0x08) })
+    else {
+        return 0;
+    };
+    if !is_valid_ptr(desc) || !is_valid_ptr(dof_values) {
+        return 0;
+    }
+    let (Some(entries_ptr), Some(num_entries)) =
+        (unsafe { rd::<usize>(desc) }, unsafe { rd::<u32>(desc + 0x30) })
+    else {
+        return 0;
+    };
+    if !is_valid_ptr(entries_ptr) || num_entries == 0 || num_entries > 16_384 {
+        return 0;
+    }
+    let entries = unsafe { std::slice::from_raw_parts(entries_ptr as *const CrFrameDofEntry, num_entries as usize) };
+    let pose = evaluate_solo_pose(slot, now_ms);
+    let mut hits = 0usize;
+
+    for &id in FACE_ENABLE_CONTROLS {
+        if let Some(e) = find_crframe_dof(entries, TRACK_GENERIC_CONTROL, id) {
+            if e.format == 4 || e.format == 3 {
+                let ptr = (dof_values + usize::from(e.dword_offset) * 4) as *mut f32;
+                unsafe { ptr.write_unaligned(1.0) };
+            }
+        }
+    }
+    if let Some(e) = find_crframe_dof(entries, TRACK_FACIAL_TRANSLATION, DOF_JAW_VEC2) {
+        let ptr = (dof_values + usize::from(e.dword_offset) * 4) as *mut f32;
+        let y = pose.jaw_y.clamp(-1.0, 1.0);
+        if e.format == 3 {
+            unsafe {
+                ptr.write_unaligned(0.0);
+                ptr.add(1).write_unaligned(y);
+            }
+            hits += 1;
+        } else if e.format == 4 {
+            unsafe { ptr.write_unaligned(y) };
+            hits += 1;
+        }
+    }
+    let primary = pose.to_scalars();
+    let extra = pose.to_extra_scalars();
+    for &(id, val) in primary.iter().chain(extra.iter()) {
+        if let Some(e) = find_crframe_dof(entries, TRACK_FACIAL_TRANSLATION, id) {
+            if e.format == 4 || e.format == 3 {
+                let ptr = (dof_values + usize::from(e.dword_offset) * 4) as *mut f32;
+                unsafe { ptr.write_unaligned(val.clamp(-1.0, 1.0)) };
+                hits += 1;
+            }
+        }
+    }
+    if SOLO_FACE_HITS[slot].fetch_add(1, Ordering::Relaxed) == 0 {
+        tracing::info!(
+            "intimacy[face] extra girl {}: face written, dofs {hits}/{} (entries={num_entries}, lid={:.2}, jaw={:.2})",
+            slot + 1,
+            1 + primary.len() + extra.len(),
+            pose.eye_lid,
+            pose.jaw_y
+        );
+    }
+    hits
+}
+
+// ============================================================================
+// Talking mouth outside scenes (VISF Teleport Edition)
+// ============================================================================
+//
+// While the booked woman says a line in free roam (companion chatter, her greeting, the line after
+// sex) her mouth moves: the same hook that drives the faces in a scene writes a speech-like jaw and
+// lip movement into her live `crFrame`, only for the length of the clip and only the mouth DOFs,
+// so the game's own blinking and expression stay. The movement is a speech rhythm (syllables,
+// short pauses), not real lip sync to the words.
+
+/// Skeleton of the woman who is speaking now (0 = nobody). Only ever compared, never dereferenced.
+static TALK_SKEL: AtomicUsize = AtomicUsize::new(0);
+static TALK_START_MS: AtomicU64 = AtomicU64::new(0);
+static TALK_END_MS: AtomicU64 = AtomicU64::new(0);
+/// Frames written for the running clip (the first one is logged).
+static TALK_HITS: AtomicU64 = AtomicU64::new(0);
+
+/// Mouth channels of the talking pose.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TalkMouth {
+    /// Jaw (`0.0` closed .. negative = open).
+    pub jaw_y: f32,
+    pub upper_lip_part: f32,
+    pub lower_lip_part: f32,
+    /// Rounded vowels ("o", "u").
+    pub lip_funnel: f32,
+    /// Wide vowels ("e", "i").
+    pub mouth_stretch: f32,
+}
+
+/// Pure: the mouth `elapsed_ms` into a spoken clip of `clip_ms`. Closed before and after the
+/// clip; in between about five syllables per second with changing size, short pauses between
+/// "words", and a soft start and end.
+pub fn talk_mouth(elapsed_ms: u64, clip_ms: u64) -> TalkMouth {
+    if clip_ms == 0 || elapsed_ms >= clip_ms {
+        return TalkMouth::default();
+    }
+    let t = elapsed_ms as f32 / 1000.0;
+    let left = (clip_ms - elapsed_ms) as f32;
+    let env = smoothstep01(elapsed_ms as f32 / 120.0) * smoothstep01(left / 180.0);
+    // Syllables: three rhythms that never line up, so no two seconds look the same.
+    let syll = 0.55 + 0.30 * (TAU * 5.1 * t).sin() + 0.25 * (TAU * 3.3 * t + 1.3).sin() + 0.12 * (TAU * 8.7 * t + 0.5).sin();
+    let open = syll.clamp(0.0, 1.0);
+    // Short pauses between words: the mouth nearly closes about every two seconds.
+    let word = 0.25 + 0.75 * smoothstep01(0.5 + 0.9 * (TAU * 0.45 * t + 2.0).sin());
+    let amount = open * word * env;
+    TalkMouth {
+        jaw_y: -(0.05 * env + 0.36 * amount),
+        upper_lip_part: 0.04 * env + 0.22 * amount,
+        lower_lip_part: 0.05 * env + 0.26 * amount,
+        lip_funnel: 0.18 * (TAU * 1.7 * t + 0.4).sin().max(0.0) * env,
+        mouth_stretch: 0.16 * (TAU * 1.3 * t + 2.6).sin().max(0.0) * env,
+    }
+}
+
+/// She starts to speak a clip of `clip_ms` now: her mouth moves until it ends.
+pub fn start_talk(ped: usize, now_ms: u64, clip_ms: u64) {
+    let Some(skel) = crate::rva::entity_skeleton(ped).filter(|&s| s != 0) else { return };
+    TALK_START_MS.store(now_ms, Ordering::Relaxed);
+    TALK_END_MS.store(now_ms + clip_ms.min(40_000), Ordering::Relaxed);
+    TALK_HITS.store(0, Ordering::Relaxed);
+    TALK_SKEL.store(skel, Ordering::Release);
+}
+
+/// The clip was cut (pause menu, scene start, another clip): the mouth closes at once.
+pub fn stop_talk() {
+    TALK_SKEL.store(0, Ordering::Release);
+}
+
+/// Skeleton of the woman who is speaking (0 = nobody): the expression hook's cheap first check.
+#[inline]
+pub fn talk_skel() -> usize {
+    TALK_SKEL.load(Ordering::Acquire)
+}
+
+/// Writes the talking mouth into her live `crFrame` (`[frame_proxy + 0x20]`) right before
+/// `crExpressions::ProcessAll` runs. Returns the number of DOFs written.
+pub unsafe fn inject_talk_dofs(frame_proxy: usize, now_ms: u64) -> usize {
+    let end = TALK_END_MS.load(Ordering::Relaxed);
+    let start = TALK_START_MS.load(Ordering::Relaxed);
+    if now_ms >= end {
+        stop_talk();
+        return 0;
+    }
+    let Some(cr_frame) = (unsafe { rd::<usize>(frame_proxy + 0x20) }).filter(|&p| is_valid_ptr(p)) else {
+        return 0;
+    };
+    let (Some(dof_values), Some(desc)) = (unsafe { rd::<usize>(cr_frame) }, unsafe { rd::<usize>(cr_frame + 0x08) })
+    else {
+        return 0;
+    };
+    if !is_valid_ptr(desc) || !is_valid_ptr(dof_values) {
+        return 0;
+    }
+    let (Some(entries_ptr), Some(num_entries)) =
+        (unsafe { rd::<usize>(desc) }, unsafe { rd::<u32>(desc + 0x30) })
+    else {
+        return 0;
+    };
+    if !is_valid_ptr(entries_ptr) || num_entries == 0 || num_entries > 16_384 {
+        return 0;
+    }
+    let entries = unsafe { std::slice::from_raw_parts(entries_ptr as *const CrFrameDofEntry, num_entries as usize) };
+    let m = talk_mouth(now_ms.saturating_sub(start), end.saturating_sub(start));
+    let mut hits = 0usize;
+
+    for &id in FACE_ENABLE_CONTROLS {
+        if let Some(e) = find_crframe_dof(entries, TRACK_GENERIC_CONTROL, id) {
+            if e.format == 4 || e.format == 3 {
+                let ptr = (dof_values + usize::from(e.dword_offset) * 4) as *mut f32;
+                unsafe { ptr.write_unaligned(1.0) };
+            }
+        }
+    }
+    if let Some(e) = find_crframe_dof(entries, TRACK_FACIAL_TRANSLATION, DOF_JAW_VEC2) {
+        let ptr = (dof_values + usize::from(e.dword_offset) * 4) as *mut f32;
+        let y = m.jaw_y.clamp(-1.0, 1.0);
+        if e.format == 3 {
+            unsafe {
+                ptr.write_unaligned(0.0);
+                ptr.add(1).write_unaligned(y);
+            }
+            hits += 1;
+        } else if e.format == 4 {
+            unsafe { ptr.write_unaligned(y) };
+            hits += 1;
+        }
+    }
+    for &(id, val) in &talk_scalars(m) {
+        if let Some(e) = find_crframe_dof(entries, TRACK_FACIAL_TRANSLATION, id) {
+            if e.format == 4 || e.format == 3 {
+                let ptr = (dof_values + usize::from(e.dword_offset) * 4) as *mut f32;
+                unsafe { ptr.write_unaligned(val.clamp(-1.0, 1.0)) };
+                hits += 1;
+            }
+        }
+    }
+    if TALK_HITS.fetch_add(1, Ordering::Relaxed) == 0 {
+        tracing::info!(
+            "intimacy[face] talking mouth: clip {} ms, dofs written {hits}/{} (entries={num_entries})",
+            end.saturating_sub(start),
+            1 + talk_scalars(m).len()
+        );
+    }
+    hits
+}
+
+/// The mouth DOFs of the talking pose (ids as in `FacePose::to_scalars`): lip parting, rounded
+/// and wide vowels, and the four lip-seal controls held open. Eyes, brows and cheeks are not
+/// written, so the game's own blinking and mood stay.
+fn talk_scalars(m: TalkMouth) -> [(u32, f32); 14] {
+    [
+        (0x69C8_6D97, m.upper_lip_part),
+        (0x9E7C_5DA4, m.upper_lip_part),
+        (0x3F1E_068A, m.lower_lip_part),
+        (0x5683_3078, m.lower_lip_part),
+        (0xEC20_33EF, m.lip_funnel),
+        (0x8004_659D, m.lip_funnel),
+        (0xC560_CD5A, m.lip_funnel),
+        (0x3CCC_960B, m.lip_funnel),
+        (0xD7BE_E4C8, m.mouth_stretch),
+        (0xDC52_15F2, m.mouth_stretch),
+        (0x2B0A_AF63, 0.0),
+        (0x5919_A1A2, 0.0),
+        (0x7C41_602E, 0.0),
+        (0x9443_172B, 0.0),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_extra_girl_has_the_face_of_a_woman_who_moans() {
+        // Her voice: nothing outside the clip, soft at both ends, up and down in between.
+        assert_eq!(solo_vocal_env(0, 0, false), 0.0);
+        assert_eq!(solo_vocal_env(4_000, 4_000, false), 0.0);
+        assert_eq!(solo_vocal_env(9_000, 4_000, true), 0.0);
+        assert!(solo_vocal_env(10, 4_000, false) < 0.05 && solo_vocal_env(3_995, 4_000, false) < 0.05);
+        let moan: Vec<f32> = (300..3_600).step_by(25).map(|ms| solo_vocal_env(ms, 4_000, false)).collect();
+        assert!(moan.iter().all(|v| (0.0..=1.0).contains(v)));
+        let (lo, hi) = moan.iter().fold((1.0f32, 0.0f32), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+        assert!(lo < 0.4 && hi > 0.9, "a moan breathes: {lo}..{hi}");
+        // An orgasm holds it high the whole time.
+        let orgasm: Vec<f32> = (300..11_000).step_by(50).map(|ms| solo_vocal_env(ms, 12_000, true)).collect();
+        assert!(orgasm.iter().all(|&v| v >= 0.7), "an orgasm stays intense");
+        // The mood: an orgasm is always the fast one; else the scene's pace (a kiss / oral scene counts as slow).
+        assert_eq!(solo_mood(MOOD_KISS, false), MOOD_SLOW);
+        assert_eq!(solo_mood(MOOD_ORAL, false), MOOD_SLOW);
+        assert_eq!(solo_mood(MOOD_SLOW, false), MOOD_SLOW);
+        assert_eq!(solo_mood(MOOD_FAST, false), MOOD_FAST);
+        assert_eq!(solo_mood(MOOD_SLOW, true), MOOD_FAST);
+        // The face itself: eyes at least half closed in every mood; with her voice the jaw opens,
+        // and no value leaves the safe range.
+        for mood in [MOOD_SLOW, MOOD_FAST] {
+            for step in 0..200 {
+                let t = step as f32 * 0.11;
+                let quiet = eval_mood_pose(1, mood, 0.0, OralRole::None, t, 1.0, 0.0, 0);
+                let loud = eval_mood_pose(1, mood, 0.0, OralRole::None, t, 1.0, 1.0, 0);
+                assert!(quiet.eye_lid <= -0.2 && loud.eye_lid <= -0.2, "mood {mood} t {t}: eyes {} / {}", quiet.eye_lid, loud.eye_lid);
+                assert!(loud.jaw_y <= quiet.jaw_y, "her voice opens the jaw");
+                for v in loud.to_scalars().iter().chain(loud.to_extra_scalars().iter()).map(|&(_, v)| v) {
+                    assert!((-1.01..=1.01).contains(&v));
+                }
+            }
+        }
+        // The bookkeeping: a clip is known while it runs, and scene end forgets it.
+        solo_vocal(1, 10_000, 3_000, true);
+        assert_eq!(SOLO_VOCAL_END[1].load(Ordering::Relaxed), 13_000);
+        assert_eq!(SOLO_VOCAL_STRONG[1].load(Ordering::Relaxed), 1);
+        solo_vocal(SOLO_FACES + 3, 1, 1, false); // no such slot: ignored
+        clear_solo_vocals();
+        assert_eq!((SOLO_VOCAL_START[1].load(Ordering::Relaxed), SOLO_VOCAL_END[1].load(Ordering::Relaxed)), (0, 0));
+        assert_eq!(solo_face_hits(1), 0);
+        assert_eq!(solo_face_hits(SOLO_FACES), 0);
+    }
+
+    #[test]
+    fn talking_mouth_moves_like_speech_and_is_closed_outside_the_clip() {
+        let clip = 3_000u64;
+        // Closed at the very start, at the end and afterwards.
+        assert_eq!(talk_mouth(0, clip).jaw_y, 0.0);
+        assert_eq!(talk_mouth(clip, clip), TalkMouth::default());
+        assert_eq!(talk_mouth(clip + 500, clip), TalkMouth::default());
+        assert_eq!(talk_mouth(100, 0), TalkMouth::default());
+        assert!(talk_mouth(clip - 5, clip).jaw_y.abs() < 0.01, "closes softly at the end");
+        // In between: within safe bounds, never clenched, and it opens and closes many times.
+        let (mut min_jaw, mut max_jaw, mut crossings, mut was_open) = (0.0f32, -1.0f32, 0, false);
+        let mut ms = 200;
+        while ms < clip - 250 {
+            let m = talk_mouth(ms, clip);
+            assert!((-0.45..=0.0).contains(&m.jaw_y), "jaw {} at {ms} ms", m.jaw_y);
+            for v in [m.upper_lip_part, m.lower_lip_part, m.lip_funnel, m.mouth_stretch] {
+                assert!((0.0..=0.35).contains(&v), "lip value {v} at {ms} ms");
+            }
+            min_jaw = min_jaw.min(m.jaw_y);
+            max_jaw = max_jaw.max(m.jaw_y);
+            let open = m.jaw_y < -0.17;
+            if open != was_open {
+                crossings += 1;
+                was_open = open;
+            }
+            ms += 16;
+        }
+        assert!(min_jaw < -0.30, "opens clearly ({min_jaw})");
+        assert!(max_jaw > -0.10, "nearly closes between syllables ({max_jaw})");
+        assert!(crossings >= 12, "about five syllables a second ({crossings} changes in 2.5 s)");
+        // Every DOF id of the talking pose is one of the verified mouth ids, none twice.
+        let known: Vec<u32> = FacePose::default().to_scalars().iter().chain(FacePose::default().to_extra_scalars().iter()).map(|&(id, _)| id).collect();
+        let ids: Vec<u32> = talk_scalars(TalkMouth::default()).iter().map(|&(id, _)| id).collect();
+        for id in &ids {
+            assert!(known.contains(id), "{id:#x} is not a verified facial DOF");
+        }
+        let mut uniq = ids.clone();
+        uniq.sort_unstable();
+        uniq.dedup();
+        assert_eq!(uniq.len(), ids.len());
+        // Nobody speaks until a clip starts; stopping clears it.
+        stop_talk();
+        assert_eq!(talk_skel(), 0);
+    }
 
     #[test]
     fn oral_mandy_preserves_exact_jaw_and_lip_seal_values() {

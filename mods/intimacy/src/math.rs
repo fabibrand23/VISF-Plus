@@ -210,6 +210,15 @@ pub fn rage_local_delta(
 }
 
 /// Lowercase joaat32 (RAGE 9 bone/name hash).
+/// `v` kept between `lo` and `hi` like `f32::clamp`, but it never panics: if the bounds are the
+/// wrong way round (e.g. computed from a world probe that hit something unexpected) the result
+/// is `hi`, and a NaN bound is ignored. `f32::clamp` panics in both cases, and a panic inside the
+/// game's frame hooks cannot unwind, so it ends the game.
+#[inline]
+pub fn clamp_lenient(v: f32, lo: f32, hi: f32) -> f32 {
+    v.max(lo).min(hi)
+}
+
 pub fn joaat32(s: &str) -> u32 {
     let mut h: u32 = 0;
     for b in s.bytes() {
@@ -248,6 +257,21 @@ pub fn pack_world_pos(p: Vec3) -> [u32; 4] {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn clamp_lenient_never_panics() {
+        use super::clamp_lenient;
+        assert_eq!(clamp_lenient(5.0, 0.0, 10.0), 5.0);
+        assert_eq!(clamp_lenient(-1.0, 0.0, 10.0), 0.0);
+        assert_eq!(clamp_lenient(11.0, 0.0, 10.0), 10.0);
+        // The bounds of the game crash on 15 Dec 2026 (trunk lip probe at a car hood): no panic.
+        let (floor_z, top_z0) = (18.399642f32, 18.85073f32);
+        let z = clamp_lenient(top_z0 - 0.08, floor_z + 0.55, top_z0 - 0.03);
+        assert!(z.is_finite() && z <= top_z0 && z >= floor_z);
+        assert_eq!(clamp_lenient(1.0, 2.0, 1.5), 1.5, "wrong way round: the upper bound");
+        assert_eq!(clamp_lenient(1.0, f32::NAN, 2.0), 1.0);
+        assert_eq!(clamp_lenient(3.0, 0.0, f32::NAN), 3.0);
+    }
+
     use super::*;
 
     #[test]

@@ -74,9 +74,7 @@ const TEX_CONTACT_LUCIA: u64 = 0x36EE_9397_EF89_C669;
 // (`GRID_SML_P_CARD_ANTH_S1_C01_BACK` .. `GRID_SML_P_CARD_BASEB_T1_C08_V01_BACK`).
 const PHOTO_VALERIA: u64 = 0xD89C_EA28_CDE7_8996;
 const PHOTO_IMANI: u64 = 0xE420_B45D_ECA6_6029;
-const PHOTO_KIRA: u64 = 0x5808_51F8_DC99_DBC6;
 const PHOTO_CHLOE: u64 = 0x7B4B_5D72_D4B7_AABB;
-const PHOTO_BRIANNA: u64 = 0x6C67_3BEB_519B_2C94;
 const PHOTO_CAMILA: u64 = 0x5529_89EC_0CD7_B4E1;
 const PHOTO_BAILEY: u64 = 0x8EDB_D76D_D2D8_E9B1;
 const PHOTO_KAT: u64 = 0x7C89_B210_A118_526F;
@@ -89,8 +87,6 @@ const PHOTO_SOFIA: u64 = 0xCA24_6EE9_29D8_9486;
 const PHOTO_GABRIELA: u64 = 0x1561_9556_266A_4D66;
 const PHOTO_SKYLAR: u64 = 0x2E04_10DC_39D4_3C86;
 const PHOTO_TASHA: u64 = 0x53DB_CCF2_E741_743B;
-const PHOTO_ZOE: u64 = 0x39EF_4D2F_DFF9_80E8;
-const PHOTO_MONIQUE: u64 = 0x18CA_296F_941C_DE1A;
 const PHOTO_AANYA: u64 = 0x2BAA_4EE4_A7F5_D3AA;
 
 // 30 additional dedicated 512×1024 BC1_64K slots patched with Day Release & Club AI Pester portraits
@@ -136,14 +132,13 @@ const NIP_FAIR_ASIAN: u32 = 0x1E03_60B1;
 const AREO_LIGHT: u32 = 0x5B0D_65BE;
 const AREO_TAN: u32 = 0xB6EB_5CA8;
 const AREO_DEEP_A: u32 = 0xB3AC_D627;
-const AREO_DEEP_B: u32 = 0xB333_9615;
 const AREO_WARM: u32 = 0x7998_A2D4;
 
 // =================================================================================================
 // Curated 50-Woman Vice City Gym, Beach, Day Release & Club Pester Roster (Zero Duplicates)
 // =================================================================================================
 
-pub const PROFILE_COUNT: usize = 50;
+pub const PROFILE_COUNT: usize = 45;
 
 #[derive(Clone, Copy)]
 pub struct PesterProfile {
@@ -175,6 +170,7 @@ impl PesterProfile {
             display_name: self.display_name,
             model_key: self.model_key,
             outfit_id: self.outfit_id,
+            look_idx: None,
             prompt_name_hash: self.name_label_hash(idx),
             pickup_pos: self.pickup_pos,
             pickup_area_name: self.pickup_area_name,
@@ -190,25 +186,6 @@ impl PesterProfile {
 }
 
 pub const PESTER_PROFILES: [PesterProfile; PROFILE_COUNT] = [
-    // [0] Valeria — Latina, Ajax Gym (blue sports bra + turquoise leggings + visor)
-    PesterProfile {
-        display_name: "Valeria",
-        display_name_cstr: c"Valeria",
-        card_name_cstr: c"Valeria, 24",
-        occupation_cstr: c"Fitness Coach  |  Ajax Gym (Vice Beach)",
-        bio_cstr: c"Never skip leg day. Looking for a strong Vice City guy who can spot my squats and keep up with my cardio after dark.",
-        matched_cstr: c"You and Valeria matched on Pester! Press X / A / Enter to message her on WhatUp!",
-        model_key: 0x34AC_974D_6DDD_663E,
-        outfit_id: Some(0x4727_7F21),
-        portrait_tex_id: PHOTO_VALERIA,
-        pickup_pos: GYM_AJAX_POS,
-        pickup_area_name: "Ajax Gym in Vice Beach",
-        nude_profile: FemaleNudeProfile::stripper(NIP_OLIVE_LATINA, AREO_WARM, 0, ITEM_GENITALS_OLIVE_LATINA),
-        chat_opening_cstr: c"Hey handsome ;) Saw we matched on Pester! Just finished legs at Ajax Gym — wanna come scoop me or should I head to your place?",
-        chat_resp_cstr: c"Meet up with Valeria!",
-        chat_reply_crib_cstr: c"Say less papi ;) Heading straight over to your crib right now!",
-        chat_reply_spot_cstr: c"Bet ;) I'm right outside Ajax Gym on Vice Beach — come pick me up!",
-    },
     // [1] Imani — Black, Venus Fitness (grey halter sports bra + glossy black leggings + glasses)
     PesterProfile {
         display_name: "Imani",
@@ -228,25 +205,6 @@ pub const PESTER_PROFILES: [PesterProfile; PROFILE_COUNT] = [
         chat_reply_crib_cstr: c"Ooh say no more. Pulling up to your place in a sec ;)",
         chat_reply_spot_cstr: c"Come grab me outside Venus Fitness in Ocean Beach — I'm ready!",
     },
-    // [2] Kira — Asian, Zenith Gym (pink/purple tie-dye set + glasses)
-    PesterProfile {
-        display_name: "Kira",
-        display_name_cstr: c"Kira",
-        card_name_cstr: c"Kira, 23",
-        occupation_cstr: c"Personal Trainer  |  Zenith Gym",
-        bio_cstr: c"Tie-dye sets, iced matcha, and zero small talk. Let's skip the awkward coffee date and go straight to the fun part.",
-        matched_cstr: c"You and Kira matched on Pester! Press X / A / Enter to message her on WhatUp!",
-        model_key: 0x7145_8D0B_04B4_3BE6,
-        outfit_id: Some(0x8EAA_AB96),
-        portrait_tex_id: PHOTO_KIRA,
-        pickup_pos: GYM_ZENITH_POS,
-        pickup_area_name: "Zenith Gym in Downtown Vice City",
-        nude_profile: FemaleNudeProfile::stripper(NIP_FAIR_ASIAN, AREO_WARM, 0, ITEM_GENITALS_FAIR_ASIAN),
-        chat_opening_cstr: c"Hi cutie ;) Kira from Pester! Just got off the floor at Zenith Gym — free right now?",
-        chat_resp_cstr: c"Meet up with Kira!",
-        chat_reply_crib_cstr: c"Yay! Heading right over to your place now ;)",
-        chat_reply_spot_cstr: c"Pull up outside Zenith Gym Downtown — I'll hop right in!",
-    },
     // [3] Chloe — Caucasian, Ocean Beach (hot-pink cross-strap bikini)
     PesterProfile {
         display_name: "Chloe",
@@ -265,25 +223,6 @@ pub const PESTER_PROFILES: [PesterProfile; PROFILE_COUNT] = [
         chat_resp_cstr: c"Meet up with Chloe!",
         chat_reply_crib_cstr: c"Mmm yes please! On my way over to your crib right now ;)",
         chat_reply_spot_cstr: c"Come scoop me by Sixth & Harper on Ocean Beach — see you in a min!",
-    },
-    // [4] Brianna — Black, Ocean Beach (cream bikini + gold body chain)
-    PesterProfile {
-        display_name: "Brianna",
-        display_name_cstr: c"Brianna",
-        card_name_cstr: c"Brianna, 25",
-        occupation_cstr: c"Poolside Promoter  |  Vice Beach",
-        bio_cstr: c"Gold body chains and sunset vibes. Thick in all the right places and definitely not looking for a pen pal.",
-        matched_cstr: c"You and Brianna matched on Pester! Press X / A / Enter to message her on WhatUp!",
-        model_key: 0x21B7_0666_A251_1C22,
-        outfit_id: Some(0x327B_71AD),
-        portrait_tex_id: PHOTO_BRIANNA,
-        pickup_pos: SPOT_OCEAN_BEACH_POS,
-        pickup_area_name: "Ocean Beach in Vice Beach",
-        nude_profile: FemaleNudeProfile::stripper(NIP_DEEP_BROWN, AREO_DEEP_B, 0, ITEM_GENITALS_DEEP_BROWN),
-        chat_opening_cstr: c"What's good handsome ;) Brianna from Pester. Just left the pool party — wanna link up?",
-        chat_resp_cstr: c"Meet up with Brianna!",
-        chat_reply_crib_cstr: c"On my way to your place right now baby. Leave the door open ;)",
-        chat_reply_spot_cstr: c"Meet me by Ocean Beach Sixth & Harper — I'm right out front!",
     },
     // [5] Camila — Latina, Ocean Beach (ivory cutout bikini + floral thigh tattoo)
     PesterProfile {
@@ -512,44 +451,6 @@ pub const PESTER_PROFILES: [PesterProfile; PROFILE_COUNT] = [
         chat_resp_cstr: c"Meet up with Tasha!",
         chat_reply_crib_cstr: c"Say no more baby, on my way to your crib now ;)",
         chat_reply_spot_cstr: c"Pull up outside Dynamix Fitness in Crosstown — I'm right out front!",
-    },
-    // [17] Zoe — Black, Ajax Gym (red curls + septum ring + black sports bra + streetwear cargos)
-    PesterProfile {
-        display_name: "Zoe",
-        display_name_cstr: c"Zoe",
-        card_name_cstr: c"Zoe, 23",
-        occupation_cstr: c"Streetwear & Fitness  |  Ajax Gym",
-        bio_cstr: c"Red curls, gold hoops, and zero chill. Down to ride around Vice City or go straight back to yours.",
-        matched_cstr: c"You and Zoe matched on Pester! Press X / A / Enter to message her on WhatUp!",
-        model_key: 0x3E2B_31C1_5C7B_D04D,
-        outfit_id: Some(0x8003_9B09),
-        portrait_tex_id: PHOTO_ZOE,
-        pickup_pos: GYM_AJAX_POS,
-        pickup_area_name: "Ajax Gym in Vice Beach",
-        nude_profile: FemaleNudeProfile::stripper(NIP_DEEP_BROWN, AREO_DEEP_B, 0, ITEM_GENITALS_DEEP_BROWN),
-        chat_opening_cstr: c"Yo handsome ;) Zoe from Pester. Chilling outside Ajax Gym — what's the move?",
-        chat_resp_cstr: c"Meet up with Zoe!",
-        chat_reply_crib_cstr: c"Bet ;) Heading right over to your place now!",
-        chat_reply_spot_cstr: c"Scoop me outside Ajax Gym on Vice Beach — let's ride!",
-    },
-    // [18] Monique — Black, Dynamix Fitness (thick curvy + purple cropped tank + black leggings)
-    PesterProfile {
-        display_name: "Monique",
-        display_name_cstr: c"Monique",
-        card_name_cstr: c"Monique, 26",
-        occupation_cstr: c"Powerlifting  |  Dynamix Fitness",
-        bio_cstr: c"Heavy squats, thick hips, and sweet smile. Looking for a real one who loves curves and late nights.",
-        matched_cstr: c"You and Monique matched on Pester! Press X / A / Enter to message her on WhatUp!",
-        model_key: 0x5813_0CFE_9073_CD8A,
-        outfit_id: Some(0x79B9_6817),
-        portrait_tex_id: PHOTO_MONIQUE,
-        pickup_pos: GYM_DYNAMIX_POS,
-        pickup_area_name: "Dynamix Fitness in Crosstown",
-        nude_profile: FemaleNudeProfile::stripper(NIP_DEEP_BROWN, AREO_DEEP_B, 0, ITEM_GENITALS_DEEP_BROWN),
-        chat_opening_cstr: c"Hey baby ;) Monique from Pester! Just got done lifting at Dynamix — wanna chill?",
-        chat_resp_cstr: c"Meet up with Monique!",
-        chat_reply_crib_cstr: c"Mmm on my way over to your crib right now ;)",
-        chat_reply_spot_cstr: c"Come pick me up outside Dynamix Fitness in Crosstown!",
     },
     // [19] Aanya — South Asian, Zenith Gym (long dark hair + electric royal-blue matching set)
     PesterProfile {
@@ -2622,13 +2523,18 @@ mod tests {
     #[test]
     fn all_50_pester_profiles_are_free_and_unique() {
         assert_eq!(PESTER_PROFILES.len(), PROFILE_COUNT);
-        assert_eq!(PROFILE_COUNT, 50);
+        // Upstream's 50 less the five women VISF+ 2.4.0 took out at the player's wish.
+        assert_eq!(PROFILE_COUNT, 45);
         let mut seen_photos = std::collections::HashSet::new();
         let mut seen_outfits = std::collections::HashSet::new();
         let mut seen_names = std::collections::HashSet::new();
         let mut seen_labels = std::collections::HashSet::new();
         // Ensure zero overlap with Fappages' 10 dancers
         for esc in &crate::fappages::FAPPAGES_ADS {
+            // VISF+: a Pester woman's own Fappages ad (Kat) is her, not another woman.
+            if esc.club_name == "Pester" {
+                continue;
+            }
             if let Some(oid) = esc.outfit_id {
                 seen_outfits.insert((esc.model_key, oid));
             }

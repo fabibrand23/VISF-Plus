@@ -1,13 +1,17 @@
 //! Scene camera controller hooking `camManager::PropagateFrame` (`0x00F5_1CB0`).
 //!
 //! Zero hook conflict with `first-person` (which hooks `camManager::Update` at `0x00C6_C630`
-//! and its call site at `0x00C6_CB20`). When no scene is active or camera mode is `Game`,
-//! this hook passes straight through untouched.
+//! and its call site at `0x00C6_CB20`). When no scene is active (or the "Scene Orbit & POV Camera"
+//! switch is off), this hook passes straight through untouched.
+//!
+//! Camera angles in a scene (cycle key): Free Orbit -> Jason POV -> Cinematic Close-Up. In Free
+//! Orbit the right stick / mouse orbits and zooms; in Jason POV and Cinematic Close-Up the camera
+//! stays where it is and they turn the view (`adjust_pov`).
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicUsize, Ordering};
 
-use crate::math::{Vec3, joaat32, pack_world_pos};
+use crate::math::{Vec3, joaat32, pack_world_pos, unpack_world_pos};
 use crate::pack::{ContactMode, OralRole};
 use crate::rva::{
     WORLD_PROBE_FLAGS_MAP_AND_PROPS, entity_bone_world_pos, is_ped_live, is_valid_ptr, probe_world_ray,
@@ -27,49 +31,223 @@ const SKEL_SPINE3: u32 = 0x2B3F_A955; // joaat("SKEL_Spine3") — verified again
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum CamMode {
-    Game = 0,
     Orbit = 1,
     Actor0Pov = 2,
-    Actor1Pov = 3,
     CinematicSide = 4,
 }
 
 impl CamMode {
+    /// (0 and 3 were "Game Camera" and the woman's POV of earlier builds: both are gone.)
     pub fn from_u8(v: u8) -> Self {
         match v {
-            1 => Self::Orbit,
             2 => Self::Actor0Pov,
-            3 => Self::Actor1Pov,
             4 => Self::CinematicSide,
-            _ => Self::Game,
+            _ => Self::Orbit,
         }
     }
 
     pub fn next(self) -> Self {
-        Self::from_u8(((self as u8) + 1) % 5)
+        match self {
+            Self::Orbit => Self::Actor0Pov,
+            Self::Actor0Pov => Self::CinematicSide,
+            Self::CinematicSide => Self::Orbit,
+        }
     }
 
+    /// The angle's name. The POV is named after actor0 (`set_pov_labels`: "Jason POV", or the male
+    /// partner's name when Lucia is the player).
     pub fn label(self) -> String {
         match self {
-            Self::Game => "Game Camera".to_string(),
             Self::Orbit => "Scene Free Orbit".to_string(),
             Self::Actor0Pov => {
-                POV_LABELS
+                let name = POV_LABELS
                     .lock()
                     .ok()
                     .filter(|l| !l.0.is_empty())
                     .map(|l| l.0.clone())
-                    .unwrap_or_else(|| "Jason POV".to_string())
+                    .unwrap_or_else(|| "Jason POV".to_string());
+                format!("{name} (right stick: look around, RT / LT: zoom)")
             }
-            Self::Actor1Pov => {
-                POV_LABELS
-                    .lock()
-                    .ok()
-                    .filter(|l| !l.1.is_empty())
-                    .map(|l| l.1.clone())
-                    .unwrap_or_else(|| "Mandy POV".to_string())
+            Self::CinematicSide => "Cinematic Close-Up (right stick: look around, RT / LT: zoom)".to_string(),
+        }
+    }
+
+    /// The right stick / mouse / camera keys steer this angle (every angle can be steered).
+    pub fn is_steerable(self) -> bool {
+        matches!(self, Self::Orbit | Self::Actor0Pov | Self::CinematicSide)
+    }
+
+}
+
+/// Jason POV / Cinematic Close-Up: how far the view is turned away from its default aim (radians).
+static POV_YAW: AtomicU32 = AtomicU32::new(0);
+static POV_PITCH: AtomicU32 = AtomicU32::new(0);
+/// He can look about 110 degrees to each side and 65 degrees up or down.
+pub const POV_MAX_YAW: f32 = 1.92;
+pub const POV_MAX_PITCH: f32 = 1.13;
+
+/// Pure: the POV look direction: `base` (towards her) turned right by `yaw` and up by `pitch`.
+pub fn pov_dir(base: Vec3, yaw: f32, pitch: f32) -> Vec3 {
+    let b = base.normalize();
+    let base_yaw = b.x.atan2(b.y);
+    let base_pitch = b.z.clamp(-1.0, 1.0).asin();
+    let (y, p) = (base_yaw + yaw, (base_pitch + pitch).clamp(-1.45, 1.45));
+    Vec3::new(y.sin() * p.cos(), y.cos() * p.cos(), p.sin())
+}
+
+/// Jason POV: turns the view like a first-person game: positive `dyaw` looks right, positive
+/// `dpitch` looks up (right stick pushed up, camera key "pitch up"). The mouse is turned into the
+/// same convention by the caller (`pov_pitch_input`: mouse down looks down).
+pub fn adjust_pov(dyaw: f32, dpitch: f32) {
+    let yaw = (f32::from_bits(POV_YAW.load(Ordering::Relaxed)) + dyaw).clamp(-POV_MAX_YAW, POV_MAX_YAW);
+    let pitch = (f32::from_bits(POV_PITCH.load(Ordering::Relaxed)) + dpitch).clamp(-POV_MAX_PITCH, POV_MAX_PITCH);
+    POV_YAW.store(yaw.to_bits(), Ordering::Relaxed);
+    POV_PITCH.store(pitch.to_bits(), Ordering::Relaxed);
+}
+
+/// Jason POV looks straight at her again, unzoomed (scene start, switching to the angle). The
+/// Free Orbit camera looks at the scene's centre again too.
+pub fn reset_pov() {
+    POV_YAW.store(0, Ordering::Relaxed);
+    POV_PITCH.store(0, Ordering::Relaxed);
+    POV_ZOOM.store(0, Ordering::Relaxed);
+    reset_orbit_look();
+}
+
+/// Free Orbit (VISF+ 2.4.0): how far the camera looks away from the scene's centre (radians).
+/// Its place (angle around the scene, height, distance) is unchanged by this: it only pans.
+static ORBIT_LOOK_YAW: AtomicU32 = AtomicU32::new(0);
+static ORBIT_LOOK_PITCH: AtomicU32 = AtomicU32::new(0);
+/// It can look about 75 degrees to each side and 55 degrees up or down.
+pub const ORBIT_LOOK_MAX_YAW: f32 = 1.31;
+pub const ORBIT_LOOK_MAX_PITCH: f32 = 0.96;
+
+/// Pure: the pan after an input: positive `dyaw` looks right, positive `dpitch` looks up.
+pub fn orbit_look_after(yaw: f32, pitch: f32, dyaw: f32, dpitch: f32) -> (f32, f32) {
+    ((yaw + dyaw).clamp(-ORBIT_LOOK_MAX_YAW, ORBIT_LOOK_MAX_YAW), (pitch + dpitch).clamp(-ORBIT_LOOK_MAX_PITCH, ORBIT_LOOK_MAX_PITCH))
+}
+
+/// Free Orbit: pans the view (LB + right stick): right / left, up / down.
+pub fn adjust_orbit_look(dyaw: f32, dpitch: f32) {
+    let (yaw, pitch) = orbit_look_after(
+        f32::from_bits(ORBIT_LOOK_YAW.load(Ordering::Relaxed)),
+        f32::from_bits(ORBIT_LOOK_PITCH.load(Ordering::Relaxed)),
+        dyaw,
+        dpitch,
+    );
+    ORBIT_LOOK_YAW.store(yaw.to_bits(), Ordering::Relaxed);
+    ORBIT_LOOK_PITCH.store(pitch.to_bits(), Ordering::Relaxed);
+}
+
+/// Free Orbit (VISF+ 2.6.1): its field of view, changed with LB + left stick up (wider) / down
+/// (narrower). The normal one is `ORBIT_FOV` degrees.
+pub const ORBIT_FOV: f32 = 52.0;
+pub const ORBIT_MIN_FOV: f32 = 20.0;
+pub const ORBIT_MAX_FOV: f32 = 100.0;
+/// Degrees per second with the stick pushed all the way.
+pub const ORBIT_FOV_DEG_PER_S: f32 = 35.0;
+static ORBIT_FOV_NOW: AtomicU32 = AtomicU32::new(0x4250_0000); // 52.0
+
+/// Pure: the field of view after an input of `dfov` degrees, inside its limits.
+pub fn orbit_fov_after(fov: f32, dfov: f32) -> f32 {
+    let f = if fov.is_finite() { fov } else { ORBIT_FOV };
+    (f + if dfov.is_finite() { dfov } else { 0.0 }).clamp(ORBIT_MIN_FOV, ORBIT_MAX_FOV)
+}
+
+/// Free Orbit: widens (positive) or narrows (negative) the field of view by `dfov` degrees.
+pub fn adjust_orbit_fov(dfov: f32) {
+    let fov = orbit_fov_after(orbit_fov(), dfov);
+    ORBIT_FOV_NOW.store(fov.to_bits(), Ordering::Relaxed);
+    // One log line per second of changing it.
+    static LAST_LOG_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    #[cfg(not(test))]
+    {
+        let now = crate::now_ms();
+        if now.saturating_sub(LAST_LOG_MS.load(Ordering::Relaxed)) >= 1_000 {
+            LAST_LOG_MS.store(now, Ordering::Relaxed);
+            tracing::info!("intimacy[camera]: Free Orbit field of view {fov:.0} deg");
+        }
+    }
+    #[cfg(test)]
+    let _ = &LAST_LOG_MS;
+}
+
+/// The Free Orbit field of view right now (degrees).
+pub fn orbit_fov() -> f32 {
+    f32::from_bits(ORBIT_FOV_NOW.load(Ordering::Relaxed))
+}
+
+/// Free Orbit looks at the scene's centre again, with its normal field of view (every change of
+/// the camera angle, scene start).
+pub fn reset_orbit_look() {
+    ORBIT_LOOK_YAW.store(0, Ordering::Relaxed);
+    ORBIT_LOOK_PITCH.store(0, Ordering::Relaxed);
+    ORBIT_FOV_NOW.store(ORBIT_FOV.to_bits(), Ordering::Relaxed);
+}
+
+/// The Free Orbit pan right now: `(yaw, pitch)`.
+pub fn orbit_look() -> (f32, f32) {
+    (f32::from_bits(ORBIT_LOOK_YAW.load(Ordering::Relaxed)), f32::from_bits(ORBIT_LOOK_PITCH.load(Ordering::Relaxed)))
+}
+
+/// Jason POV / Cinematic Close-Up: zoom as a change of the field of view in degrees (negative =
+/// zoomed in). Same input as the orbit distance: RT / mouse wheel up / zoom-in key zoom in, LT /
+/// wheel down / zoom-out key zoom out.
+static POV_ZOOM: AtomicU32 = AtomicU32::new(0);
+/// Field of view limits (degrees) for the zoomable angles.
+pub const POV_MIN_FOV: f32 = 18.0;
+pub const POV_MAX_FOV: f32 = 95.0;
+/// Degrees of field of view per metre of orbit-distance input (so the triggers zoom about 40
+/// degrees per second and one mouse-wheel notch about 4.5 degrees).
+const POV_ZOOM_DEG_PER_M: f32 = 25.0;
+
+/// Pure: the field of view of an angle whose normal field of view is `base`, with `zoom` applied.
+pub fn zoomed_fov(base: f32, zoom: f32) -> f32 {
+    (base + zoom).clamp(POV_MIN_FOV, POV_MAX_FOV)
+}
+
+/// Zoom input for the look-around angles: `ddist` as for the orbit camera (negative = closer).
+/// The stored zoom stays inside what both angles can show, so it never "winds up" past a limit.
+pub fn adjust_pov_zoom(ddist: f32) {
+    let z = f32::from_bits(POV_ZOOM.load(Ordering::Relaxed)) + ddist * POV_ZOOM_DEG_PER_M;
+    let z = z.clamp(POV_MIN_FOV - 65.0, POV_MAX_FOV - 42.0);
+    POV_ZOOM.store(z.to_bits(), Ordering::Relaxed);
+    // One log line per second of zooming (to see in bbc-mods.log that the triggers arrive).
+    static LAST_LOG_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    #[cfg(not(test))]
+    {
+        let now = crate::now_ms();
+        if now.saturating_sub(LAST_LOG_MS.load(Ordering::Relaxed)) >= 1_000 {
+            LAST_LOG_MS.store(now, Ordering::Relaxed);
+            let base = if mode() == CamMode::CinematicSide { 42.0 } else { 65.0 };
+            tracing::info!("intimacy[camera]: {} zoom -> field of view {:.0} deg (zoom {z:+.0})", mode().label(), zoomed_fov(base, z));
+        }
+    }
+    #[cfg(test)]
+    let _ = &LAST_LOG_MS;
+}
+
+fn pov_zoom() -> f32 {
+    f32::from_bits(POV_ZOOM.load(Ordering::Relaxed))
+}
+
+/// Pure: Jason POV pitch input from the stick / camera keys (`stick_keys`, up = positive) and the
+/// mouse (`mouse`, screen direction: moving down = positive). Stick up and mouse up both look up.
+pub fn pov_pitch_input(stick_keys: f32, mouse: f32) -> f32 {
+    stick_keys - mouse
+}
+
+/// Right stick / mouse / camera keys: orbit and zoom in Free Orbit; look around and zoom (RT / LT,
+/// mouse wheel, zoom keys) in Jason POV and Cinematic Close-Up.
+/// `dpitch_mouse` is the mouse's share of the pitch input (already part of `dpitch`).
+pub fn adjust_view(dyaw: f32, dpitch: f32, dpitch_mouse: f32, ddist: f32) {
+    match mode() {
+        CamMode::Orbit => adjust_orbit(dyaw, dpitch, ddist),
+        CamMode::Actor0Pov | CamMode::CinematicSide => {
+            adjust_pov(dyaw, pov_pitch_input(dpitch - dpitch_mouse, dpitch_mouse));
+            if ddist != 0.0 {
+                adjust_pov_zoom(ddist);
             }
-            Self::CinematicSide => "Cinematic Close-Up".to_string(),
         }
     }
 }
@@ -176,12 +354,6 @@ pub fn is_actor0_pov_active() -> bool {
         && mode() == CamMode::Actor0Pov
 }
 
-#[inline]
-pub fn is_actor1_pov_active() -> bool {
-    ACTIVE.load(Ordering::Acquire)
-        && ENABLED.load(Ordering::Relaxed)
-        && mode() == CamMode::Actor1Pov
-}
 
 /// Returns true ONLY when inside a `"first_person_pack": true` pack in `CamMode::Actor0Pov`
 /// and the live archetype benefits from temporarily hiding Actor0's `BODYUPPERS` + chest hair
@@ -636,6 +808,7 @@ pub fn update_collision_probe() {
 pub fn cycle_mode() -> CamMode {
     let next = mode().next();
     MODE.store(next as u8, Ordering::Relaxed);
+    reset_pov();
     next
 }
 
@@ -662,6 +835,7 @@ pub fn set_scene(active: bool, anchor: Vec3, anchor_yaw: f32, actor0: usize, act
     if active {
         let default_dist: f32 = if indoors { 1.15 } else { 1.80 };
         ORBIT_DIST.store(default_dist.to_bits(), Ordering::Relaxed);
+        reset_pov();
         CAM_COLLISION_DIST_BITS.store(default_dist.to_bits(), Ordering::Release);
     } else {
         if IN_FIRST_PERSON_PACK.swap(false, Ordering::AcqRel) {
@@ -701,15 +875,124 @@ unsafe fn write_cam_frame(frame: usize, pos: Vec3, target: Vec3, fov: f32, near:
     }
 }
 
+/// Camera position of the last propagated frame (x, y, z as f32 bits) and whether one was seen.
+static CAM_POS: [AtomicU32; 3] = [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)];
+static CAM_POS_KNOWN: AtomicBool = AtomicBool::new(false);
+
+/// World position of the camera in the last frame (the game's camera, or the scene camera when
+/// it is active). Used for distance-based volume.
+pub fn last_cam_pos() -> Option<Vec3> {
+    CAM_POS_KNOWN.load(Ordering::Relaxed).then(|| {
+        Vec3::new(
+            f32::from_bits(CAM_POS[0].load(Ordering::Relaxed)),
+            f32::from_bits(CAM_POS[1].load(Ordering::Relaxed)),
+            f32::from_bits(CAM_POS[2].load(Ordering::Relaxed)),
+        )
+    })
+}
+
+/// The camera of the last propagated frame: its axes (unit vectors in the world), its place and
+/// its vertical field of view in degrees. Enough to put a world point on the picture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CamView {
+    pub right: Vec3,
+    pub fwd: Vec3,
+    pub up: Vec3,
+    pub pos: Vec3,
+    pub fov_deg: f32,
+}
+
+static CAM_VIEW: std::sync::Mutex<Option<CamView>> = std::sync::Mutex::new(None);
+
+/// The camera of the frame that is shown (the game's camera, or the scene camera).
+#[cfg_attr(test, allow(dead_code))]
+pub fn last_cam_view() -> Option<CamView> {
+    CAM_VIEW.lock().ok().and_then(|v| *v)
+}
+
+/// VISF+ 3.0.6 (flashlight): the shown camera's place and view direction of the last two frames,
+/// without a lock (the light reads them on the script thread every frame): `[pos, fwd, prev
+/// pos, prev fwd]` as f32 bits.
+static LIGHT_POSE: [AtomicU32; 12] = [const { AtomicU32::new(0) }; 12];
+static LIGHT_POSE_OK: AtomicBool = AtomicBool::new(false);
+
+fn note_light_pose(pos: Vec3, fwd: Vec3) {
+    for i in 0..6 {
+        LIGHT_POSE[6 + i].store(LIGHT_POSE[i].load(Ordering::Relaxed), Ordering::Relaxed);
+    }
+    for (i, v) in [pos.x, pos.y, pos.z, fwd.x, fwd.y, fwd.z].into_iter().enumerate() {
+        LIGHT_POSE[i].store(v.to_bits(), Ordering::Relaxed);
+    }
+    if !LIGHT_POSE_OK.swap(true, Ordering::Release) {
+        // The first frame: no frame before it yet.
+        for i in 0..6 {
+            LIGHT_POSE[6 + i].store(LIGHT_POSE[i].load(Ordering::Relaxed), Ordering::Relaxed);
+        }
+    }
+}
+
+/// The shown camera for the flashlight: `(pos, fwd, pos a frame before, fwd a frame before)`.
+pub fn light_pose() -> Option<(Vec3, Vec3, Vec3, Vec3)> {
+    if !LIGHT_POSE_OK.load(Ordering::Acquire) {
+        return None;
+    }
+    let v = |i: usize| f32::from_bits(LIGHT_POSE[i].load(Ordering::Relaxed));
+    Some((
+        Vec3::new(v(0), v(1), v(2)),
+        Vec3::new(v(3), v(4), v(5)),
+        Vec3::new(v(6), v(7), v(8)),
+        Vec3::new(v(9), v(10), v(11)),
+    ))
+}
+
+fn record_cam_view(frame: usize) {
+    if !is_valid_ptr(frame) {
+        return;
+    }
+    let read3 = |off: usize| unsafe { crate::rva::rd::<[f32; 3]>(frame + off) }.map(|v| Vec3::new(v[0], v[1], v[2]));
+    let (Some(right), Some(fwd), Some(up), Some(raw), Some(fov)) = (
+        read3(F_RIGHT),
+        read3(F_FORWARD),
+        read3(F_UP),
+        unsafe { crate::rva::rd::<[u32; 4]>(frame + F_POS) },
+        unsafe { crate::rva::rd::<f32>(frame + F_FOV) },
+    ) else {
+        return;
+    };
+    let pos = unpack_world_pos(raw);
+    let unit = |v: Vec3| (v.len_sq() - 1.0).abs() < 0.05;
+    if !(unit(right) && unit(fwd) && unit(up)) || !(pos.x.is_finite() && pos.y.is_finite() && pos.z.is_finite()) || !(fov > 5.0 && fov < 150.0) {
+        return;
+    }
+    note_light_pose(pos, fwd);
+    // Never waits for the smoke window's reader: a frame it misses is replaced by the next.
+    if let Ok(mut v) = CAM_VIEW.try_lock() {
+        *v = Some(CamView { right, fwd, up, pos, fov_deg: fov });
+    }
+}
+
+fn record_cam_pos(frame: usize) {
+    if !is_valid_ptr(frame) {
+        return;
+    }
+    if let Some(raw) = unsafe { crate::rva::rd::<[u32; 4]>(frame + F_POS) } {
+        let p = unpack_world_pos(raw);
+        if p.x.is_finite() && p.y.is_finite() && p.z.is_finite() {
+            CAM_POS[0].store(p.x.to_bits(), Ordering::Relaxed);
+            CAM_POS[1].store(p.y.to_bits(), Ordering::Relaxed);
+            CAM_POS[2].store(p.z.to_bits(), Ordering::Relaxed);
+            CAM_POS_KNOWN.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
 /// Detour of `camManager::PropagateFrame(camFrame*)`.
 pub extern "C" fn hook_propagate_frame(frame: usize) {
-    if is_valid_ptr(frame) {
-        let active = ACTIVE.load(Ordering::Acquire);
-        let m = mode();
-        if !active || !ENABLED.load(Ordering::Relaxed) || m == CamMode::Game {
-            if let Some(f) = unsafe { crate::rva::rd::<[f32; 3]>(frame + F_FORWARD) } {
-                record_cam_fwd(Vec3::new(f[0], f[1], f[2]));
-            }
+    if is_valid_ptr(frame) && (!ACTIVE.load(Ordering::Acquire) || !ENABLED.load(Ordering::Relaxed)) {
+        // Outside a scene (upstream 0.1.17's pole camera reads it) or with the scene camera switched
+        // off: the game's own camera shows the picture.
+        if let Some(f) = unsafe { crate::rva::rd::<[f32; 3]>(frame + F_FORWARD) } {
+            record_cam_fwd(Vec3::new(f[0], f[1], f[2]));
         }
     }
     if ACTIVE.load(Ordering::Acquire) && ENABLED.load(Ordering::Relaxed) && is_valid_ptr(frame) {
@@ -718,7 +1001,7 @@ pub extern "C" fn hook_propagate_frame(frame: usize) {
         if m != CamMode::Actor0Pov || !in_fp_pack {
             POV_HIDE_UPPER_ACTIVE.store(false, Ordering::Release);
         }
-        if m != CamMode::Game {
+        {
             let anchor = Vec3::new(
                 f32::from_bits(ANCHOR_X.load(Ordering::Relaxed)),
                 f32::from_bits(ANCHOR_Y.load(Ordering::Relaxed)),
@@ -773,7 +1056,15 @@ pub extern "C" fn hook_propagate_frame(frame: usize) {
                         }
                         pos.z = pos.z.clamp(anchor.z - 0.50, anchor.z + 1.25);
                     }
-                    unsafe { write_cam_frame(frame, pos, look_center, 52.0, 0.08) };
+                    // LB + right stick pans the view away from the centre (the camera's place stays).
+                    let (look_yaw, look_pitch) = orbit_look();
+                    let target = if look_yaw == 0.0 && look_pitch == 0.0 {
+                        look_center
+                    } else {
+                        pos.add(pov_dir(look_center.sub(pos), look_yaw, look_pitch))
+                    };
+                    // LB + left stick up / down: a wider / narrower field of view (2.6.1).
+                    unsafe { write_cam_frame(frame, pos, target, orbit_fov(), 0.08) };
                 }
                 CamMode::Actor0Pov => {
                     if is_ped_live(a0) && is_ped_live(a1) {
@@ -842,23 +1133,28 @@ pub extern "C" fn hook_propagate_frame(frame: usize) {
                                 pos = pos.add(fwd_xy.scale(0.016 * kick));
                             }
 
-                            unsafe { write_cam_frame(frame, pos, tgt, fov_deg, 0.045) };
+                            // VISF+: the right stick / mouse look around from there, RT / LT zoom,
+                            // as in the ordinary Jason POV.
+                            let look = pov_dir(
+                                tgt.sub(pos),
+                                f32::from_bits(POV_YAW.load(Ordering::Relaxed)),
+                                f32::from_bits(POV_PITCH.load(Ordering::Relaxed)),
+                            );
+                            unsafe { write_cam_frame(frame, pos, pos.add(look), zoomed_fov(fov_deg, pov_zoom()), 0.045) };
                         } else {
                             let eye = entity_bone_world_pos(a0, SKEL_HEAD).unwrap_or(look_center);
                             let tgt = entity_bone_world_pos(a1, SKEL_SPINE3).unwrap_or(look_center);
+                            // He looks at her by default; the right stick / mouse turn the view from there.
+                            // The camera itself stays just in front of his eyes.
                             let fwd = tgt.sub(eye).normalize();
                             let pos = eye.add(fwd.scale(0.11));
-                            unsafe { write_cam_frame(frame, pos, tgt, 65.0, 0.06) };
+                            let look = pov_dir(
+                                fwd,
+                                f32::from_bits(POV_YAW.load(Ordering::Relaxed)),
+                                f32::from_bits(POV_PITCH.load(Ordering::Relaxed)),
+                            );
+                            unsafe { write_cam_frame(frame, pos, pos.add(look), zoomed_fov(65.0, pov_zoom()), 0.06) };
                         }
-                    }
-                }
-                CamMode::Actor1Pov => {
-                    if is_ped_live(a0) && is_ped_live(a1) {
-                        let eye = entity_bone_world_pos(a1, SKEL_HEAD).unwrap_or(look_center);
-                        let tgt = entity_bone_world_pos(a0, joaat32("SKEL_Head")).unwrap_or(look_center);
-                        let fwd = tgt.sub(eye).normalize();
-                        let pos = eye.add(fwd.scale(0.11));
-                        unsafe { write_cam_frame(frame, pos, tgt, 65.0, 0.06) };
                     }
                 }
                 CamMode::CinematicSide => {
@@ -873,12 +1169,21 @@ pub extern "C" fn hook_propagate_frame(frame: usize) {
                     };
                     let mut pos = look_center.add(side.scale(eff_len / side_len));
                     pos.z = pos.z.clamp(anchor.z - 0.55, anchor.z + 1.25);
-                    unsafe { write_cam_frame(frame, pos, look_center, 42.0, 0.08) };
+                    // Aimed at the pair by default; the right stick / mouse turn the view from there.
+                    let look = pov_dir(
+                        look_center.sub(pos),
+                        f32::from_bits(POV_YAW.load(Ordering::Relaxed)),
+                        f32::from_bits(POV_PITCH.load(Ordering::Relaxed)),
+                    );
+                    unsafe { write_cam_frame(frame, pos, pos.add(look), zoomed_fov(42.0, pov_zoom()), 0.08) };
                 }
-                CamMode::Game => {}
             }
         }
     }
+
+    // The frame as it will be shown (after the scene camera wrote its own position).
+    record_cam_pos(frame);
+    record_cam_view(frame);
 
     let orig_addr = ORIG_PROPAGATE.load(Ordering::Acquire);
     if orig_addr != 0 {
@@ -891,6 +1196,161 @@ pub extern "C" fn hook_propagate_frame(frame: usize) {
 mod tests {
     use super::*;
 
+    /// The camera state is shared: tests that change it run one after the other.
+    fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        ONE.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    #[test]
+    fn three_angles_cycle_and_the_removed_ones_fall_back_to_orbit() {
+        let _one = one_at_a_time();
+        // Free Orbit pan (LB + right stick): it adds up, stops at its limits, and every change of
+        // the camera angle looks at the centre again.
+        assert_eq!(orbit_look_after(0.0, 0.0, 0.3, -0.2), (0.3, -0.2));
+        assert_eq!(orbit_look_after(1.2, 0.9, 0.5, 0.5), (ORBIT_LOOK_MAX_YAW, ORBIT_LOOK_MAX_PITCH));
+        assert_eq!(orbit_look_after(-1.2, -0.9, -0.5, -0.5), (-ORBIT_LOOK_MAX_YAW, -ORBIT_LOOK_MAX_PITCH));
+        // Looking right turns the view clockwise seen from above; looking up raises it.
+        let fwd = Vec3::new(0.0, 1.0, 0.0);
+        let right = pov_dir(fwd, 0.5, 0.0);
+        assert!(right.x > 0.4 && right.y > 0.8 && right.z.abs() < 1e-4);
+        let up = pov_dir(fwd, 0.0, 0.4);
+        assert!(up.z > 0.35 && up.x.abs() < 1e-4);
+        adjust_orbit_look(0.4, 0.3);
+        adjust_orbit_look(0.1, 0.0);
+        let (y, p) = orbit_look();
+        assert!((y - 0.5).abs() < 1e-5 && (p - 0.3).abs() < 1e-5);
+        // Free Orbit field of view (LB + left stick, 2.6.1): starts at the old 52 degrees, wider
+        // up, narrower down, stops at 20 and 100 degrees, and goes back to normal with the pan.
+        assert_eq!(ORBIT_FOV.to_bits(), 0x4250_0000);
+        assert_eq!(orbit_fov_after(52.0, 10.0), 62.0);
+        assert_eq!(orbit_fov_after(52.0, -10.0), 42.0);
+        assert_eq!(orbit_fov_after(95.0, 20.0), ORBIT_MAX_FOV);
+        assert_eq!(orbit_fov_after(25.0, -20.0), ORBIT_MIN_FOV);
+        assert_eq!(orbit_fov_after(f32::NAN, 5.0), 57.0);
+        assert_eq!(orbit_fov_after(60.0, f32::INFINITY), 60.0);
+        // Pushed all the way for a second: 35 degrees; from the normal view to a limit in about a second or two.
+        assert!((ORBIT_FOV_DEG_PER_S * 1.0 - 35.0).abs() < 1e-6);
+        reset_orbit_look();
+        assert_eq!(orbit_fov(), ORBIT_FOV);
+        adjust_orbit_fov(12.0);
+        adjust_orbit_fov(3.0);
+        assert!((orbit_fov() - 67.0).abs() < 1e-4);
+        adjust_orbit_fov(-200.0);
+        assert_eq!(orbit_fov(), ORBIT_MIN_FOV);
+        adjust_orbit_fov(8.0);
+        assert!(orbit_fov() > ORBIT_MIN_FOV, "reacts at once after hitting the limit");
+        cycle_mode();
+        assert_eq!(orbit_fov(), ORBIT_FOV, "a new camera angle: the normal field of view again");
+        adjust_orbit_look(0.4, 0.3);
+        adjust_orbit_look(0.1, 0.0);
+        cycle_mode();
+        assert_eq!(orbit_look(), (0.0, 0.0), "a change of the angle resets the pan");
+        adjust_orbit_look(0.4, 0.3);
+        reset_pov();
+        assert_eq!(orbit_look(), (0.0, 0.0), "scene start resets it too");
+        MODE.store(CamMode::Orbit as u8, Ordering::Relaxed);
+        assert_eq!(CamMode::Orbit.next(), CamMode::Actor0Pov);
+        assert_eq!(CamMode::Actor0Pov.next(), CamMode::CinematicSide);
+        assert_eq!(CamMode::CinematicSide.next(), CamMode::Orbit);
+        // 0 was "Game Camera", 3 the woman's POV: a stored old value becomes Free Orbit.
+        for v in [0u8, 3, 5, 200] {
+            assert_eq!(CamMode::from_u8(v), CamMode::Orbit);
+        }
+        for m in [CamMode::Orbit, CamMode::Actor0Pov, CamMode::CinematicSide] {
+            assert_eq!(CamMode::from_u8(m as u8), m);
+            assert!(!m.label().contains("Game Camera") && !m.label().contains("Mandy"));
+        }
+        assert!(CamMode::Orbit.is_steerable() && CamMode::Actor0Pov.is_steerable() && CamMode::CinematicSide.is_steerable());
+
+    }
+
+    #[test]
+    fn pov_view_turns_from_looking_at_her() {
+        let close = |a: Vec3, b: Vec3| (a.x - b.x).abs() < 1e-4 && (a.y - b.y).abs() < 1e-4 && (a.z - b.z).abs() < 1e-4;
+        let north = Vec3::new(0.0, 1.0, 0.0);
+        // No offset: exactly the base direction (also for a tilted, non-unit one).
+        assert!(close(pov_dir(north, 0.0, 0.0), north));
+        let tilted = Vec3::new(2.0, 2.0, -1.0);
+        assert!(close(pov_dir(tilted, 0.0, 0.0), tilted.normalize()));
+        // Looking north: +90 degrees yaw looks east (to his right), -90 west.
+        let quarter = std::f32::consts::FRAC_PI_2;
+        assert!(close(pov_dir(north, quarter, 0.0), Vec3::new(1.0, 0.0, 0.0)));
+        assert!(close(pov_dir(north, -quarter, 0.0), Vec3::new(-1.0, 0.0, 0.0)));
+        // Pitch up raises the view and keeps the heading.
+        let up = pov_dir(north, 0.0, 0.5);
+        assert!(up.z > 0.4 && up.x.abs() < 1e-4 && up.y > 0.0);
+        // Always a unit vector, never flipped over the top.
+        for (y, p) in [(0.3, 0.2), (-1.9, 1.1), (1.9, -1.1), (0.0, 3.0), (0.0, -3.0)] {
+            let d = pov_dir(tilted, y, p);
+            assert!((d.x * d.x + d.y * d.y + d.z * d.z - 1.0).abs() < 1e-4);
+            assert!((d.x * d.x + d.y * d.y).sqrt() > 0.1, "never straight up or down");
+        }
+    }
+
+    /// (Called from the stick test: both use the same camera state, so they must not run side by side.)
+    fn pov_and_close_up_zoom_with_the_triggers() {
+        reset_pov();
+        assert_eq!(pov_zoom(), 0.0);
+        assert_eq!((zoomed_fov(65.0, pov_zoom()), zoomed_fov(42.0, pov_zoom())), (65.0, 42.0), "unzoomed: as before");
+        // RT held for half a second (ddist = (lt - rt) * 1.6 * dt): zooms in.
+        for _ in 0..30 {
+            adjust_pov_zoom((0.0 - 1.0) * 1.6 * (1.0 / 60.0));
+        }
+        let z = pov_zoom();
+        assert!((z + 20.0).abs() < 0.5, "about 40 degrees per second ({z})");
+        assert!(zoomed_fov(65.0, z) < 65.0 && zoomed_fov(42.0, z) < 42.0, "narrower view = zoomed in");
+        // LT zooms out again, past the normal view.
+        for _ in 0..90 {
+            adjust_pov_zoom((1.0 - 0.0) * 1.6 * (1.0 / 60.0));
+        }
+        assert!(zoomed_fov(65.0, pov_zoom()) > 65.0);
+        // Limits: never beyond 18 .. 95 degrees, and the stored zoom does not wind up.
+        for _ in 0..2_000 {
+            adjust_pov_zoom(-0.05);
+        }
+        assert_eq!(zoomed_fov(65.0, pov_zoom()), POV_MIN_FOV);
+        assert_eq!(zoomed_fov(42.0, pov_zoom()), POV_MIN_FOV);
+        adjust_pov_zoom(0.4); // one short pull back
+        assert!(zoomed_fov(65.0, pov_zoom()) > POV_MIN_FOV, "reacts at once after hitting the limit");
+        for _ in 0..2_000 {
+            adjust_pov_zoom(0.05);
+        }
+        assert_eq!(zoomed_fov(65.0, pov_zoom()), POV_MAX_FOV);
+        assert!(zoomed_fov(42.0, pov_zoom()) <= POV_MAX_FOV);
+        // Switching the angle or starting a scene resets the zoom.
+        reset_pov();
+        assert_eq!(pov_zoom(), 0.0);
+    }
+
+    #[test]
+    fn pov_stick_input_matches_the_orbit_feel_and_is_limited() {
+        let _one = one_at_a_time();
+        reset_pov();
+        let yaw = || f32::from_bits(POV_YAW.load(Ordering::Relaxed));
+        let pitch = || f32::from_bits(POV_PITCH.load(Ordering::Relaxed));
+        adjust_pov(0.25, 0.0);
+        assert!((yaw() - 0.25).abs() < 1e-6, "positive yaw input looks right");
+        adjust_pov(0.0, 0.25);
+        assert!((pitch() - 0.25).abs() < 1e-6, "stick up looks up");
+        // Stick down looks down; the mouse moved down looks down too, mouse up looks up.
+        assert!(pov_pitch_input(-1.0, 0.0) < 0.0, "stick down");
+        assert!(pov_pitch_input(0.0, 5.0) < 0.0, "mouse down");
+        assert!(pov_pitch_input(0.0, -5.0) > 0.0, "mouse up");
+        assert!(pov_pitch_input(1.0, 0.0) > 0.0, "stick up");
+        for _ in 0..100 {
+            adjust_pov(0.5, 0.5);
+        }
+        assert_eq!((yaw(), pitch()), (POV_MAX_YAW, POV_MAX_PITCH));
+        for _ in 0..100 {
+            adjust_pov(-0.5, -0.5);
+        }
+        assert_eq!((yaw(), pitch()), (-POV_MAX_YAW, -POV_MAX_PITCH));
+        reset_pov();
+        assert_eq!((yaw(), pitch()), (0.0, 0.0));
+        pov_and_close_up_zoom_with_the_triggers();
+    }
+
     #[test]
     fn hardcoded_camera_bone_hashes_match_joaat32() {
         assert_eq!(SKEL_HEAD, joaat32("SKEL_Head"));
@@ -899,6 +1359,7 @@ mod tests {
 
     #[test]
     fn first_person_pack_scopes_pov_camera_and_restores_previous_mode() {
+        let _one = one_at_a_time();
         // 1) Normal 3rd-person scene starts in Orbit and NEVER activates SFM POV or hides BODYUPPERS.
         ACTIVE.store(true, Ordering::Release);
         ENABLED.store(true, Ordering::Release);

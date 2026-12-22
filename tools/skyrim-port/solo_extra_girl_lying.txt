@@ -1,0 +1,23 @@
+# The extra girls' lying solo loops (VISF+ "come over with extra girls"): one-woman animations
+# in which she lies on her back on the floor and touches herself.
+#   FingeringN   SLAL NibblesAnims 5.82, folder Humans (no object, no second actor)
+#   B_FMast2     SLAL Billyy Animations v10, folder Billyy_Human (no object, no second actor)
+# `skyrim-port solo-survey`: hips 0.13-0.28 m above the floor, head behind the hips, feet in
+# front of them, no drift. Not used: FingeringN stage 5 (a 29 s climax, not a loop to stay in),
+# B_FMast4 (sitting upright), B_FMast1 / B_FMast3 / B_FStandMast1 (standing or kneeling), and
+# every animation with an object (Dildo, ChairDildo, DrunkMasturbation, B_FMastStaff).
+# Build: skyrim-port solo solo_extra_girl_lying.txt calibration.txt <Skyrim packs root> ..\..\mods\intimacy\solo\lying
+# Format: id | label | dir | prefix | stage
+
+dir nibbles_h = SLAL NibblesAnims 5.82 SE ESL/Humans/Meshes/actors/character/animations/NibblesAnims_Human
+dir billyy_h  = SLAL_Billyy_Animations v10.0 SE (For Automated SLSB Conversions Users)/SLAL_Billyy_Human/meshes/actors/character/animations/Billyy_Human
+
+01_lying_fingering_1 | Lying Fingering 1 (upper body raised) | nibbles_h | FingeringN | 1
+02_lying_fingering_2 | Lying Fingering 2 (leaning back)      | nibbles_h | FingeringN | 2
+03_lying_fingering_3 | Lying Fingering 3 (flat)              | nibbles_h | FingeringN | 3
+04_lying_fingering_4 | Lying Fingering 4 (flat)              | nibbles_h | FingeringN | 4
+05_lying_solo_1      | Lying Solo 1 (upper body raised)      | billyy_h  | B_FMast2   | 1
+06_lying_solo_2      | Lying Solo 2 (hips raised)            | billyy_h  | B_FMast2   | 2
+07_lying_solo_3      | Lying Solo 3 (flat)                   | billyy_h  | B_FMast2   | 3
+08_lying_solo_4      | Lying Solo 4 (flat, legs up)          | billyy_h  | B_FMast2   | 4
+09_lying_solo_5      | Lying Solo 5 (flat, legs raised)      | billyy_h  | B_FMast2   | 5

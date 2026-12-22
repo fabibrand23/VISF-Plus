@@ -293,25 +293,11 @@ pub fn set(key: &str, on: bool) -> bool {
     true
 }
 
-fn launcher_root_from_exe(exe: &std::path::Path) -> Option<PathBuf> {
-    let dir = exe.parent()?;
-    if dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("bin")) {
-        dir.parent().map(PathBuf::from).or_else(|| Some(dir.to_path_buf()))
-    } else {
-        Some(dir.to_path_buf())
-    }
-}
-
-fn launcher_root() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    launcher_root_from_exe(&exe)
-}
-
 fn ini_path() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("BBC_MODS_INI").filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(p));
     }
-    Some(launcher_root()?.join("mods.ini"))
+    crate::paths::settings_file("mods.ini")
 }
 
 /// Returns the resolved `mods.ini` path used to load and save Mod Settings switches.
@@ -393,26 +379,5 @@ fn wake_saver() {
                 }
             });
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::path::Path;
-
-    #[test]
-    fn launcher_root_supports_vodka_flat_and_larp_bin_layouts() {
-        let vodka_exe = Path::new(r"C:\Games\XboxTitle\test-builds\vodka-fappages-test\vodka.exe");
-        assert_eq!(
-            launcher_root_from_exe(vodka_exe),
-            Some(PathBuf::from(r"C:\Games\XboxTitle\test-builds\vodka-fappages-test"))
-        );
-
-        let larp_exe = Path::new(r"C:\Games\XboxTitle\test-builds\visf-fappages-test\Larp\bin\larp.exe");
-        assert_eq!(
-            launcher_root_from_exe(larp_exe),
-            Some(PathBuf::from(r"C:\Games\XboxTitle\test-builds\visf-fappages-test\Larp"))
-        );
     }
 }

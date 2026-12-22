@@ -14,7 +14,7 @@
 //!    - In-dance native `CUiPrompt` controls: `[Y/E] Next Pole Move`, `[X/G] Strip / Restore Outfit`,
 //!      `[B] Stop Dancing` (KB+M & Controller).
 //! 2. **Twerk Anywhere (On Foot):**
-//!    - Toggle anytime on foot as Lucia/Mandy/Vicki via **`T`** (KB) or **`LB + D-Pad Down`** (Controller).
+//!    - Toggle anytime on foot as Lucia/Mandy/Vicki via **`T`** (KB) or **`LB + D-Pad Left` (VISF+: LB + D-Pad Down stays "teleport to her")** (Controller).
 //!    - Streams/plays the game's real `scripted@non_interactive_events@ped_twerk@showoff_twerk` (standing &
 //!      hands-on-ground twerk loops) and `ambient@scenarios@stand@dance@twerk@female_a/b` clips.
 //! 3. **Street Solicitation -> Client Pulls Up -> Drives & Parks -> VISF Car Sex -> Real Cash Payout:**
@@ -1480,6 +1480,7 @@ fn upsert_snapped_stage_pole(cache: &mut Vec<(Vec3, f32, f32)>, center: Vec3, fl
 fn scan_nearby_stripper_pole(
     player_pos: Vec3,
     snapped_cache: &mut Vec<(Vec3, f32, f32)>,
+    max_dist: f32,
 ) -> Option<StripperPoleTarget> {
     let indoors = get_interior_at_coords(player_pos) != 0;
     let on_shift = crate::strip_club::is_on_shift();
@@ -1493,7 +1494,7 @@ fn scan_nearby_stripper_pole(
             return;
         }
         let d2 = player_pos.dist_2d(ent_pos);
-        if d2 > 3.2 || (ent_pos.z - player_pos.z).abs() > 2.6 {
+        if d2 > max_dist + 1.25 || (ent_pos.z - player_pos.z).abs() > 2.6 {
             return;
         }
         let Some((key64, bb_min, bb_max)) = entity_model_key64_and_aabb(ent) else {
@@ -1560,7 +1561,7 @@ fn scan_nearby_stripper_pole(
             return;
         }
         let dist_2d = player_pos.dist_2d(pole_center);
-        if dist_2d > POLE_PROMPT_MAX_DIST_M {
+        if dist_2d > max_dist {
             return;
         }
         if best.map_or(true, |b| {
@@ -2325,7 +2326,7 @@ pub fn on_scene_stopped(user_exit: bool) {
 // ============================================================================
 
 /// Runs once per frame from `lib.rs::tick_frame`.
-/// `twerk_toggle_pressed`: `true` when the player pressed `T` (KB) or `LB + D-Pad Down` (Controller).
+/// `twerk_toggle_pressed`: `true` when the player pressed `T` (KB) or `LB + D-Pad Left` (VISF+: LB + D-Pad Down stays "teleport to her") (Controller).
 pub fn tick_frame(
     game_foreground: bool,
     game_paused: bool,
@@ -2467,15 +2468,12 @@ pub fn tick_frame(
 
     let Ok(mut st) = STATE.lock() else { return };
 
-    // 1) Scan nearby stripper pole every 250ms when on foot & idle (allowed solo OR with a paying incall client!)
-    if in_veh.is_none()
-        && st.dance_mode == DanceMode::None
-        && st.solicit == SolicitPhase::Idle
-        && (!companion_active || paying_client_active)
-    {
+    // 1) Scan nearby stripper pole every 250ms when on foot & idle (no solicitation ride). VISF+ 3.0.2:
+    //    also with a booked partner along (the pole is always usable; the street is not).
+    if in_veh.is_none() && st.dance_mode == DanceMode::None && st.solicit == SolicitPhase::Idle {
         if now.saturating_sub(st.last_pole_scan_ms) >= 250 {
             st.last_pole_scan_ms = now;
-            let pole = scan_nearby_stripper_pole(ppos, &mut st.snapped_stage_poles);
+            let pole = scan_nearby_stripper_pole(ppos, &mut st.snapped_stage_poles, POLE_PROMPT_MAX_DIST_M);
             if let Some(pt) = pole {
                 let sig = (pt.entity, pt.key64);
                 if st.last_logged_pole_sig != sig {
@@ -2509,7 +2507,8 @@ pub fn tick_frame(
     }
     NEAR_POLE_FAST.store(st.nearby_pole.is_some(), Ordering::Release);
 
-    // 2) Handle Street Twerk / Private Client Floor Dance Toggle (`T` on KB or `LB + D-Pad Down` on Controller)
+    // 2) Handle Street Twerk / Private Client Floor Dance Toggle (`T` on KB or `LB + D-Pad Left`
+    //    (VISF+: LB + D-Pad Down stays "teleport to her") on Controller)
     if twerk_toggle_pressed && in_veh.is_none() && (!companion_active || paying_client_active) {
         match st.dance_mode {
             DanceMode::None if st.solicit == SolicitPhase::Idle => {
@@ -2566,7 +2565,6 @@ pub fn tick_frame(
     if st.dance_mode == DanceMode::None
         && st.solicit == SolicitPhase::Idle
         && in_veh.is_none()
-        && (!companion_active || paying_client_active)
     {
         if let Some(pole) = st.nearby_pole {
             if p_primary {
@@ -3520,6 +3518,75 @@ pub fn tick_frame(
     }
 }
 
+/// Pure (VISF+ 3.0.2): with a booked partner along, are the pole prompts shown? While she dances
+/// on a pole, and on foot next to a pole when she does nothing else; never the street twerk.
+fn companion_pole_prompts(mode: DanceMode, pole_near: bool, in_vehicle: bool) -> bool {
+    match mode {
+        DanceMode::Pole { .. } => true,
+        DanceMode::None => pole_near && !in_vehicle,
+        DanceMode::StreetTwerk => false,
+    }
+}
+
+// ---- VISF+ 3.0.2: the pole for other women (`pole_npc`: the booked partner, the extra girls) ----
+
+/// A stripper pole within `max_dist` of `pos` (same floor): its cylinder centre and floor height.
+pub(crate) fn find_pole_near(pos: Vec3, max_dist: f32) -> Option<(Vec3, f32)> {
+    let mut cache = Vec::new();
+    scan_nearby_stripper_pole(pos, &mut cache, max_dist).map(|p| (p.world_pos, p.floor_z))
+}
+
+/// The pole the player herself dances on right now, if any.
+pub(crate) fn player_pole() -> Option<Vec3> {
+    STATE.lock().ok().and_then(|st| match st.dance_mode {
+        DanceMode::Pole { pole_pos, .. } => Some(pole_pos),
+        _ => None,
+    })
+}
+
+/// The looping pole moves (an NPC switches between these; the one-shot spins are left out).
+pub(crate) fn npc_pole_moves() -> Vec<usize> {
+    (0..POLE_MOVES.len()).filter(|&i| POLE_MOVES[i].looping).collect()
+}
+
+/// `(dict hash, clip hash, label)` of pole move `idx`.
+pub(crate) fn npc_pole_move(idx: usize) -> (u32, u32, &'static str) {
+    let mv = POLE_MOVES[idx % POLE_MOVES.len()];
+    (mv.resolved_dict_hash(), joaat32(mv.clip), mv.label)
+}
+
+/// Where a woman coming from `from` stands at the pole, and which way she faces (as the player).
+pub(crate) fn npc_pole_stand(pole_pos: Vec3, floor_z: f32, from: Vec3) -> (Vec3, f32) {
+    let (stand_pos, stand_yaw, _, _) = compute_pole_transforms_live(pole_pos, floor_z, from, POLE_MOVES[0]);
+    (stand_pos, stand_yaw)
+}
+
+/// Starts pole move `idx` on `ped` at the pole, exactly as for the player (`TASK_SCRIPTED_ANIMATION`
+/// with the scene origin on the pole). The move's dict must be loaded; `clip_ptr` is its clip.
+/// Script thread, under `RVA_NATIVES_LOCK`.
+pub(crate) unsafe fn npc_pole_dispatch_locked(
+    ped: usize,
+    pole_pos: Vec3,
+    floor_z: f32,
+    stand_yaw: f32,
+    idx: usize,
+    clip_ptr: usize,
+) -> bool {
+    let mv = POLE_MOVES[idx % POLE_MOVES.len()];
+    let eff_yaw = stand_yaw.sin().atan2(stand_yaw.cos());
+    let clip_init_mover = unsafe { clip_initial_mover_pos_locked(clip_ptr) };
+    let (origin_pos, scene_yaw, use_extract) =
+        compute_native_pole_origin(pole_pos, floor_z, eff_yaw, Vec3::ZERO, clip_init_mover, mv);
+    let flags1 = ANIM_FLAG_OVERRIDE_PHYSICS
+        | ANIM_FLAG_USE_KINEMATIC_PHYSICS
+        | ANIM_FLAG_NOT_INTERRUPTABLE
+        | if mv.looping { ANIM_FLAG_LOOPING } else { 0 }
+        | if use_extract { ANIM_FLAG_EXTRACT_INITIAL_OFFSET } else { 0 };
+    let (dict, clip, _) = npc_pole_move(idx);
+    unsafe { task_scripted_anim_at_origin_locked(ped, dict, clip, -1, flags1, 0, 0.30, 0.35, origin_pos, scene_yaw) }
+        .is_some()
+}
+
 fn compute_desired_prompts(
     st: &EscortState,
     ppos: Vec3,
@@ -3527,10 +3594,14 @@ fn compute_desired_prompts(
     companion_active: bool,
     paying_client_active: bool,
 ) -> (Option<&'static str>, Option<&'static str>, Option<&'static str>) {
-    if companion_active {
-        if !paying_client_active {
-            return (None, None, None);
-        }
+    // VISF+ 3.0.2: with a booked partner along only the pole is offered (no street, no clients).
+    if companion_active
+        && !paying_client_active
+        && !companion_pole_prompts(st.dance_mode, st.nearby_pole.is_some(), in_veh.is_some())
+    {
+        return (None, None, None);
+    }
+    if paying_client_active {
         return match st.dance_mode {
             DanceMode::Pole { .. } => (
                 Some("Next Pole Move"),
@@ -3808,6 +3879,11 @@ pub unsafe fn pump_script_thread_locked(now_ms: u64) {
                     look_ready = true;
                 }
 
+                // (Not now: the look is there, so the next tick goes on from here.)
+                if look_ready && !crate::rva::ped_creation_free() {
+                    look_ready = false;
+                    st.spawn_look_wait_ms = st.spawn_look_wait_ms.max(now_ms.max(1));
+                }
                 if look_ready {
                     if let Some(vpos) = entity_world_pos(target_veh) {
                         let vyaw = entity_yaw(target_veh);
@@ -4932,6 +5008,33 @@ pub unsafe fn pump_tid0_locked(now_ms: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn with_a_partner_along_only_the_pole_is_offered() {
+        // VISF+ 3.0.2: the pole is always usable, the street is not.
+        let pole = DanceMode::Pole {
+            pole_pos: Vec3::ZERO,
+            floor_z: 0.0,
+            stand_pos: Vec3::ZERO,
+            stand_yaw: 0.0,
+            nudge_pos: Vec3::ZERO,
+            nudge_yaw: 0.0,
+            exit_pos: Vec3::ZERO,
+            exit_yaw: 0.0,
+            locked_ped: 1,
+            started_ms: 0,
+        };
+        assert!(companion_pole_prompts(pole, false, false), "while she dances");
+        assert!(companion_pole_prompts(DanceMode::None, true, false), "on foot at a pole");
+        assert!(!companion_pole_prompts(DanceMode::None, true, true), "not from a car");
+        assert!(!companion_pole_prompts(DanceMode::None, false, false), "no pole near");
+        assert!(!companion_pole_prompts(DanceMode::StreetTwerk, true, false), "no street twerk with a partner");
+        // NPCs get only looping moves.
+        let moves = npc_pole_moves();
+        assert!(!moves.is_empty());
+        assert!(moves.iter().all(|&i| POLE_MOVES[i].looping));
+        assert_eq!(npc_pole_move(moves[0]).0, POLE_MOVES[moves[0]].resolved_dict_hash());
+    }
 
     #[test]
     fn catalog_matches_50pct_save_apartment_stripper_pole() {

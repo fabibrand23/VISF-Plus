@@ -18,7 +18,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::furniture_catalog::{FurnitureKind, lookup_furniture_kind};
-use crate::math::Vec3;
+use crate::math::{Vec3, clamp_lenient};
 use crate::rva::{
     WORLD_PROBE_FLAGS_MAP, WORLD_PROBE_FLAGS_MAP_AND_PROPS, entity_basis_and_pos,
     entity_bone_world_pos, entity_is_visible, entity_model_key64_and_aabb, for_each_live_building,
@@ -326,8 +326,8 @@ fn compute_obb_hit(
     let rel = player_pos.sub(pos);
     let lx = rel.x * r.x + rel.y * r.y;
     let ly = rel.x * f.x + rel.y * f.y;
-    let cx = lx.clamp(bb_min.x, bb_max.x);
-    let cy = ly.clamp(bb_min.y, bb_max.y);
+    let cx = clamp_lenient(lx, bb_min.x, bb_max.x);
+    let cy = clamp_lenient(ly, bb_min.y, bb_max.y);
     let dx = lx - cx;
     let dy = ly - cy;
     let dist_2d = (dx * dx + dy * dy).sqrt();
@@ -511,11 +511,11 @@ fn resolve_anchor_with_world_probe(
             let seat_xy = if kind == FurnitureKind::Couch && (size_x >= 1.65 || size_y >= 1.65) {
                 if size_x >= size_y {
                     let pad = 0.42f32.min(0.35 * size_x);
-                    let sx = hit.lx.clamp(hit.bb_min.x + pad, hit.bb_max.x - pad);
+                    let sx = clamp_lenient(hit.lx, hit.bb_min.x + pad, hit.bb_max.x - pad);
                     hit.pos.add(hit.r.scale(sx)).add(hit.f.scale(mid_y))
                 } else {
                     let pad = 0.42f32.min(0.35 * size_y);
-                    let sy = hit.ly.clamp(hit.bb_min.y + pad, hit.bb_max.y - pad);
+                    let sy = clamp_lenient(hit.ly, hit.bb_min.y + pad, hit.bb_max.y - pad);
                     hit.pos.add(hit.r.scale(mid_x)).add(hit.f.scale(sy))
                 }
             } else {
@@ -1368,7 +1368,9 @@ fn scan_nearby_parked_car(
                 hit.world_max_z + 0.45,
                 floor_z + 0.45,
             )?;
-            let lip_probe_z = (top_z0 - 0.08).clamp(floor_z + 0.55, top_z0 - 0.03);
+            // VISF+: the probe can find the surface barely above the floor (bumper, hood edge): the bounds
+            // are then the wrong way round and clamp() would end the game (crash 15 Dec 2026).
+            let lip_probe_z = clamp_lenient(top_z0 - 0.08, floor_z + 0.55, top_z0 - 0.03);
             let contact_xy = probe_car_surface_contact(trunk_edge_xy, outward, lip_probe_z);
             let top_near_xy = contact_xy.sub(outward.scale(0.28));
             let top_far_xy = contact_xy.sub(outward.scale(0.55));
@@ -1440,7 +1442,9 @@ fn scan_nearby_parked_car(
                 hit.world_max_z + 0.45,
                 floor_z + 0.45,
             )?;
-            let lip_probe_z = (top_z0 - 0.08).clamp(floor_z + 0.52, top_z0 - 0.03);
+            // VISF+: the probe can find the surface barely above the floor (bumper, hood edge): the bounds
+            // are then the wrong way round and clamp() would end the game (crash 15 Dec 2026).
+            let lip_probe_z = clamp_lenient(top_z0 - 0.08, floor_z + 0.52, top_z0 - 0.03);
             let contact_xy = probe_car_surface_contact(hood_edge_xy, outward, lip_probe_z);
             let top_near_xy = contact_xy.sub(outward.scale(0.32));
             let top_far_xy = contact_xy.sub(outward.scale(0.62));

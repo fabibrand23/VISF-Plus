@@ -165,6 +165,165 @@ pub const MANDY_OBJ_ID: u32 = 0x4D41_4E44; // "MAND"
 pub const JASON_LUCIA_OBJ_ID: u32 = 0x4C55_4341; // "LUCA" (Jason's WhatUp! contact for Lucia)
 pub const STORY_MALE_OBJ_ID_BASE: u32 = 0x4C55_4330; // "LUC0" .. "LUC5"
 pub const MANDY_RESP_INVITE_UID: u32 = 0x4D41_5231; // "MAR1"
+/// Second reply bubble in an escort / date chat: "I'll come pick you up" (VISF Teleport Edition).
+pub const MANDY_RESP_PICKUP_UID: u32 = 0x4D41_5232; // "MAR2"
+/// Third reply bubble in a woman's escort / date chat: "Come to me with extra girls" (VISF+).
+pub const MANDY_RESP_EXTRA_UID: u32 = 0x4D41_5233; // "MAR3"
+/// Fourth reply bubble, in Vicki's Fappages chat only: "Clear the club for us" (VISF+ 1.0.4); in
+/// Lucia's Fappages chat the same bubble is "Bring Lucia's Twin" (VISF+ 2.3.0).
+pub const MANDY_RESP_CLUB_UID: u32 = 0x4D41_5234; // "MAR4"
+
+/// Case-sensitive Jenkins one-at-a-time hash (the game's `CS_JOAAT`).
+const fn joaat_cs_bytes(s: &[u8]) -> u32 {
+    let mut h = 0u32;
+    let mut i = 0;
+    while i < s.len() {
+        h = h.wrapping_add(s[i] as u32);
+        h = h.wrapping_add(h << 10);
+        h ^= h >> 6;
+        i += 1;
+    }
+    h = h.wrapping_add(h << 3);
+    h ^= h >> 11;
+    h.wrapping_add(h << 15)
+}
+/// `CS_JOAAT("_resp1")`: the root member of the second reply bubble.
+const HASH_FIELD_RESP1: u32 = joaat_cs_bytes(b"_resp1");
+const _: () = assert!(joaat_cs_bytes(b"_resp0") == HASH_FIELD_RESP0);
+/// `CS_JOAAT("_resp2")`: the root member of the third reply bubble.
+const HASH_FIELD_RESP2: u32 = joaat_cs_bytes(b"_resp2");
+/// `CS_JOAAT("_resp3")`: the root member of the fourth reply bubble.
+const HASH_FIELD_RESP3: u32 = joaat_cs_bytes(b"_resp3");
+
+/// The reply bubble Jason sent in a fresh escort / date chat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplyKind {
+    Come,
+    PickUp,
+    ComeWithExtra,
+    ClearClub,
+    /// "Bring Lucia's Twin" (Lucia's Fappages chat).
+    ComeWithTwin,
+}
+
+/// How Jason and a booked partner meet, chosen with the reply he sends in her chat.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MeetChoice {
+    /// Decided by where Jason is (at his place she walks up, elsewhere he picks her up).
+    Auto = 0,
+    /// She is brought to Jason, wherever he is.
+    ComeToMe = 1,
+    /// Jason picks her up at her spot.
+    PickUp = 2,
+    /// She is brought to Jason and brings a second girl along (`extra_girl`).
+    ComeWithExtra = 3,
+    /// "Clear the club": Jason is taken to her club, which is emptied for the two of them
+    /// (`club_clear`).
+    ClearClub = 4,
+    /// "Bring Lucia's Twin": Lucia is brought to Jason with her twin sister, who has Lucia's
+    /// face, body and clothes but a hairstyle, hair colour and tattoos of her own (`extra_girl`,
+    /// `lucia_look::twin_look`).
+    ComeWithTwin = 5,
+}
+
+impl MeetChoice {
+    const fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::ComeToMe,
+            2 => Self::PickUp,
+            3 => Self::ComeWithExtra,
+            4 => Self::ClearClub,
+            5 => Self::ComeWithTwin,
+            _ => Self::Auto,
+        }
+    }
+
+    /// She is brought to Jason (alone, with the extra girl, or with her twin).
+    pub const fn comes_to_him(self) -> bool {
+        matches!(self, Self::ComeToMe | Self::ComeWithExtra | Self::ComeWithTwin)
+    }
+}
+
+/// Choice of the booking that is being sent to `bootycall` (consumed there).
+static MEET_CHOICE_PENDING: AtomicU8 = AtomicU8::new(0);
+/// Choice of the last booking (for the text of her answer).
+static MEET_CHOICE_LAST: AtomicU8 = AtomicU8::new(0);
+
+/// Pure: the choice a sent reply stands for. Only the replies of a fresh escort / date chat
+/// choose; Mandy's chat and the "book again" reply keep the automatic behaviour.
+pub fn meet_choice_for(reply: ReplyKind, escort_chat: bool, first_booking: bool) -> MeetChoice {
+    if !escort_chat || !first_booking {
+        return MeetChoice::Auto;
+    }
+    match reply {
+        ReplyKind::Come => MeetChoice::ComeToMe,
+        ReplyKind::PickUp => MeetChoice::PickUp,
+        ReplyKind::ComeWithExtra => MeetChoice::ComeWithExtra,
+        ReplyKind::ClearClub => MeetChoice::ClearClub,
+        ReplyKind::ComeWithTwin => MeetChoice::ComeWithTwin,
+    }
+}
+
+/// The only woman whose chat offers "Clear the club" so far.
+pub const CLUB_REPLY_GIRL: &str = "Vicki";
+/// The woman whose chat offers "Bring Lucia's Twin".
+pub const TWIN_REPLY_GIRL: &str = "Lucia";
+
+/// Pure: is the fourth reply ("Clear the club") offered? Only in the Fappages chat of
+/// `CLUB_REPLY_GIRL`, and not while Lucia is the player.
+pub fn club_reply_offered(fappages_chat: bool, lucia_is_player: bool, partner_name: &str) -> bool {
+    fappages_chat && !lucia_is_player && partner_name == CLUB_REPLY_GIRL
+}
+
+/// Pure: is "Bring Lucia's Twin" offered? Only in Lucia's Fappages chat, while Jason is the player.
+pub fn twin_reply_offered(fappages_chat: bool, lucia_is_player: bool, partner_name: &str) -> bool {
+    fappages_chat && !lucia_is_player && partner_name == TWIN_REPLY_GIRL
+}
+
+/// Pure: what the fourth reply bubble is in this chat: "Clear the club" (Vicki), "Bring Lucia's
+/// Twin" (Lucia), or nothing.
+pub fn fourth_reply(fappages_chat: bool, lucia_is_player: bool, partner_name: &str) -> Option<ReplyKind> {
+    if club_reply_offered(fappages_chat, lucia_is_player, partner_name) {
+        Some(ReplyKind::ClearClub)
+    } else if twin_reply_offered(fappages_chat, lucia_is_player, partner_name) {
+        Some(ReplyKind::ComeWithTwin)
+    } else {
+        None
+    }
+}
+
+/// The fourth reply of the chat that is open now (`ACTIVE_ESCORT_IDX`).
+fn fourth_reply_now() -> Option<ReplyKind> {
+    let escort_idx = ACTIVE_ESCORT_IDX.load(Ordering::Acquire);
+    let fappages_chat = escort_idx >= 0 && (escort_idx as usize) < crate::fappages::AD_COUNT;
+    let partner = active_partner_info(escort_idx)?;
+    fourth_reply(fappages_chat, crate::fappages::is_lucia_mode(), partner.display_name)
+}
+
+/// Pure: is the third reply ("... with an extra girl") offered? Only in a woman's escort / date
+/// chat, so not while Lucia is the player (her chats are with men).
+pub const fn extra_reply_offered(escort_chat: bool, lucia_is_player: bool) -> bool {
+    escort_chat && !lucia_is_player
+}
+
+/// `bootycall`: the choice of the booking it is starting now.
+pub fn take_meet_choice() -> MeetChoice {
+    MeetChoice::from_u8(MEET_CHOICE_PENDING.swap(0, Ordering::AcqRel))
+}
+
+/// Pure: does her answer say "I'm coming to you" (else "meet me at ...")?
+pub fn reply_is_come(choice: MeetChoice, near_crib: bool) -> bool {
+    match choice {
+        MeetChoice::ComeToMe | MeetChoice::ComeWithExtra | MeetChoice::ComeWithTwin => true,
+        MeetChoice::PickUp | MeetChoice::ClearClub => false,
+        MeetChoice::Auto => near_crib,
+    }
+}
+
+fn last_reply_is_come(near_crib: bool) -> bool {
+    reply_is_come(MeetChoice::from_u8(MEET_CHOICE_LAST.load(Ordering::Acquire)), near_crib)
+}
 const MANDY_MSG_UID_BASE: u32 = 0x4D41_4D30; // "MAM0"
 
 // Disjoint custom label hash range for Lucia's 6 story male contacts & Jason's Lucia contact (`0xBEBE_5500..553F`)
@@ -214,6 +373,7 @@ impl StoryMaleContact {
             display_name: self.display_name,
             model_key: self.model_key,
             outfit_id: None,
+            look_idx: None,
             prompt_name_hash: self.name_label_hash(idx),
             pickup_pos: self.pickup_pos,
             pickup_area_name: self.pickup_area_name,
@@ -385,12 +545,31 @@ const TXT_MSG_FOLLOWUP: u32 = 0xBEBE_5109;
 const TXT_PROMPT_SEND: u32 = 0xBEBE_510A;
 const TXT_PROMPT_BACK: u32 = 0xBEBE_510B;
 
-// Disjoint dynamic label hashes for Fappages escort WhatUp! booking chat (`0xBEBE_5360..5364`)
+// Disjoint dynamic label hashes for Fappages escort WhatUp! booking chat (`0xBEBE_5360..5368`)
 const TXT_ESCORT_OPENING: u32 = 0xBEBE_5360;
 const TXT_ESCORT_RESP: u32 = 0xBEBE_5361;
 const TXT_ESCORT_JASON_MSG: u32 = 0xBEBE_5362;
 const TXT_ESCORT_REPLY: u32 = 0xBEBE_5363;
 const TXT_ESCORT_RESP_AGAIN: u32 = 0xBEBE_5364;
+const TXT_ESCORT_RESP_PICKUP: u32 = 0xBEBE_5365;
+const TXT_ESCORT_RESP_EXTRA: u32 = 0xBEBE_5366;
+const TXT_ESCORT_RESP_CLUB: u32 = 0xBEBE_5367;
+const TXT_ESCORT_RESP_TWIN: u32 = 0xBEBE_5368;
+/// The two replies of a fresh escort / date chat.
+const RAW_ESCORT_RESP_COME: &CStr = c"Come to me (+$150 ride)";
+const RAW_ESCORT_RESP_COME_HOME: &CStr = c"Come over to my place";
+const RAW_ESCORT_RESP_PICKUP: &CStr = c"I'll come pick you up";
+/// The third reply: she comes to Jason and brings a second girl.
+/// (The price is `extra_girl::PACKAGE_USD` for the whole booking; a test keeps the texts in step.)
+const RAW_ESCORT_RESP_EXTRA: &CStr = c"Come to me with extra girls ($350 +$150 ride)";
+const RAW_ESCORT_RESP_EXTRA_HOME: &CStr = c"Come over with extra girls ($350)";
+/// The fourth reply (Vicki only): the club is emptied for the two of them.
+/// (The price is `club_clear::CLUB_USD`; a test keeps the text in step.)
+const RAW_ESCORT_RESP_CLUB: &CStr = c"Clear the club for us ($5000)";
+/// The fourth reply in Lucia's chat: she comes to Jason with her twin sister. Lucia is free, and
+/// so is her twin; the ride to him costs what "Come to me" costs.
+const RAW_ESCORT_RESP_TWIN: &CStr = c"Bring Lucia's Twin (+$150 ride)";
+const RAW_ESCORT_RESP_TWIN_HOME: &CStr = c"Bring Lucia's Twin";
 const RAW_ESCORT_JASON_MSG: &CStr = c"Saw your Fappages ad — I'm ready to book tonight.";
 const RAW_ESCORT_RESP_AGAIN: &CStr = c"Book again / head over?";
 const RAW_PESTER_JASON_MSG: &CStr = c"Hey! Saw we matched on Pester — let's link up!";
@@ -415,6 +594,8 @@ fn jason_lucia_companion_spec() -> crate::bootycall::CompanionSpec {
         prompt_name_hash: TXT_JASON_LUCIA_NAME,
         pickup_pos: POS_RUSTY_ANCHOR,
         pickup_area_name: "The Rusty Anchor in Key Lento",
+        // Her own default look, as Lucia's Fappages ad (her story look goes on top).
+        look_idx: Some(0),
         requires_pipework: false,
         is_mandy_bootycall: false,
         rate_usd: 0,
@@ -608,6 +789,89 @@ thread_local! {
 
 pub fn enabled() -> bool {
     BOOTYCALL_ENABLED.load(Ordering::Relaxed)
+}
+
+// ---- The phone puts itself away after a booking reply (VISF+ 1.0.7) ------------------------------
+//
+// After her answer arrived the chat is done: further replies change nothing. So the mod presses
+// "back" for the player, the way the game reports a back press itself (seen in the log of a real
+// session): `ITEM_SELECTED` events on the cellphone channel with the screen's depth in
+// `int_param` and the exit name in `hash_param`: chatroom (2, `Exit`), messenger (1, `Exit`),
+// home screen (0, `TempExitScreen`), the last of which puts the phone away. They go through the
+// same `PushEvent` (it takes the manager's lock, so the main thread may call it) and through
+// this module's own hook, so the chat is left exactly as on a real back press.
+
+/// How long her answer stays on screen before the phone is put away.
+pub const AUTO_CLOSE_DELAY_MS: u64 = 2_500;
+/// The pause between two back presses.
+pub const AUTO_CLOSE_STEP_MS: u64 = 550;
+
+static AUTO_CLOSE_ENABLED: AtomicBool = AtomicBool::new(true);
+/// When the next back press is due (0 = no automatic close running), and which one it is.
+static AUTO_CLOSE_AT_MS: AtomicU64 = AtomicU64::new(0);
+static AUTO_CLOSE_STEP: AtomicU8 = AtomicU8::new(0);
+/// Set while one of our own back presses runs through the hook (a real one cancels the rest).
+static AUTO_CLOSE_INJECTING: AtomicBool = AtomicBool::new(false);
+/// The event manager the phone's events go through (seen in the hook).
+static EVENT_MGR: AtomicUsize = AtomicUsize::new(0);
+
+pub fn auto_close_enabled() -> bool {
+    AUTO_CLOSE_ENABLED.load(Ordering::Relaxed)
+}
+pub fn set_auto_close_enabled(on: bool) {
+    AUTO_CLOSE_ENABLED.store(on, Ordering::Relaxed);
+    if !on {
+        AUTO_CLOSE_AT_MS.store(0, Ordering::Relaxed);
+    }
+}
+
+/// Pure: back press number `step` of the automatic close: `(depth, exit event)`, or `None` when
+/// the phone is put away. With the chat already left (`chat_open` false at step 0) the first
+/// press is skipped.
+pub fn auto_close_press(step: u8, chat_open: bool) -> Option<(i32, u32)> {
+    match (step, chat_open) {
+        (0, true) => Some((2, EV_EXIT_CI)),
+        (0, false) | (1, _) => Some((1, EV_EXIT_CI)),
+        (2, _) => Some((0, EV_TEMP_EXIT_CI)),
+        _ => None,
+    }
+}
+
+/// Her answer arrived: the phone is put away shortly.
+fn schedule_auto_close(now_ms: u64) {
+    if auto_close_enabled() {
+        AUTO_CLOSE_STEP.store(0, Ordering::Relaxed);
+        AUTO_CLOSE_AT_MS.store(now_ms.saturating_add(AUTO_CLOSE_DELAY_MS).max(1), Ordering::Relaxed);
+    }
+}
+
+/// Main thread, every frame: the next back press of an automatic close, when it is due.
+fn tick_auto_close(now_ms: u64) {
+    let due = AUTO_CLOSE_AT_MS.load(Ordering::Relaxed);
+    if due == 0 || now_ms < due {
+        return;
+    }
+    let mgr = EVENT_MGR.load(Ordering::Relaxed);
+    if !is_cellphone_active() || !is_valid_ptr(mgr) {
+        // Put away already (by the player), or no event was ever seen: nothing to do.
+        AUTO_CLOSE_AT_MS.store(0, Ordering::Relaxed);
+        return;
+    }
+    let step = AUTO_CLOSE_STEP.load(Ordering::Relaxed);
+    let chat_open = MANDY_CHAT_OPEN.load(Ordering::Acquire);
+    let Some((depth, exit)) = auto_close_press(step, chat_open) else {
+        tracing::info!("intimacy/phone: automatic close: the phone is still up after the last back press - left to the player");
+        AUTO_CLOSE_AT_MS.store(0, Ordering::Relaxed);
+        return;
+    };
+    let ev = UiScriptEvent { event_hash: EV_TYPE_ITEM_SELECTED, int_param: depth, hash_param: exit, _pad0: 0, data_context_handle: 0, _pad1: 0 };
+    tracing::info!("intimacy/phone: automatic close: back press {} (depth {depth}, event {exit:#010x}, chat_open={chat_open})", step + 1);
+    AUTO_CLOSE_INJECTING.store(true, Ordering::Release);
+    unsafe { hook_ui_script_event_push(mgr, CHANNEL_CELLPHONE_CI, &ev as *const UiScriptEvent as usize) };
+    AUTO_CLOSE_INJECTING.store(false, Ordering::Release);
+    // A skipped first press counts as done.
+    AUTO_CLOSE_STEP.store(if step == 0 && !chat_open { 2 } else { step + 1 }, Ordering::Relaxed);
+    AUTO_CLOSE_AT_MS.store(now_ms.saturating_add(AUTO_CLOSE_STEP_MS), Ordering::Relaxed);
 }
 
 pub fn is_bootycall_enabled() -> bool {
@@ -1598,6 +1862,9 @@ struct MandyRootData {
     msgs: [MandyMsgData; 4],
     bodies: [MandyBodyData; 4],
     resp0: MandyRespData,
+    resp1: MandyRespData,
+    resp2: MandyRespData,
+    resp3: MandyRespData,
     story_contacts: [MandyContactData; STORY_MALE_COUNT],
     story_convs: [MandyConvData; STORY_MALE_COUNT],
     jason_lucia_contact: MandyContactData,
@@ -1608,7 +1875,7 @@ struct MandyRootData {
 struct MandyRootBlob {
     blob_flags: u8,
     member_count: u16,
-    rel_offsets: [u16; 26],
+    rel_offsets: [u16; 29],
     m_contact: ParMemberStructData,
     m_conv: ParMemberStructData,
     m_chat: ParMemberStructData,
@@ -1621,6 +1888,9 @@ struct MandyRootBlob {
     m_body2: ParMemberStructData,
     m_body3: ParMemberStructData,
     m_resp0: ParMemberStructData,
+    m_resp1: ParMemberStructData,
+    m_resp2: ParMemberStructData,
+    m_resp3: ParMemberStructData,
     m_story_contacts: [ParMemberStructData; STORY_MALE_COUNT],
     m_story_convs: [ParMemberStructData; STORY_MALE_COUNT],
     m_jason_lucia_contact: ParMemberStructData,
@@ -1634,7 +1904,7 @@ impl MandyRootBlob {
         let ps_sz = core::mem::size_of::<ParMemberStructData>();
         Self {
             blob_flags: 0,
-            member_count: 26,
+            member_count: 29,
             rel_offsets: [
                 core::mem::offset_of!(Self, m_contact) as u16,
                 core::mem::offset_of!(Self, m_conv) as u16,
@@ -1648,6 +1918,9 @@ impl MandyRootBlob {
                 core::mem::offset_of!(Self, m_body2) as u16,
                 core::mem::offset_of!(Self, m_body3) as u16,
                 core::mem::offset_of!(Self, m_resp0) as u16,
+                core::mem::offset_of!(Self, m_resp1) as u16,
+                core::mem::offset_of!(Self, m_resp2) as u16,
+                core::mem::offset_of!(Self, m_resp3) as u16,
                 (sc_base + 0 * ps_sz) as u16,
                 (sc_base + 1 * ps_sz) as u16,
                 (sc_base + 2 * ps_sz) as u16,
@@ -1675,6 +1948,9 @@ impl MandyRootBlob {
             m_body2: ParMemberStructData::new_embedded(HASH_FIELD_BODIES[2]),
             m_body3: ParMemberStructData::new_embedded(HASH_FIELD_BODIES[3]),
             m_resp0: ParMemberStructData::new_embedded(HASH_FIELD_RESP0),
+            m_resp1: ParMemberStructData::new_embedded(HASH_FIELD_RESP1),
+            m_resp2: ParMemberStructData::new_embedded(HASH_FIELD_RESP2),
+            m_resp3: ParMemberStructData::new_embedded(HASH_FIELD_RESP3),
             m_story_contacts: [
                 ParMemberStructData::new_embedded(HASH_FIELD_STORY_CONTACTS[0]),
                 ParMemberStructData::new_embedded(HASH_FIELD_STORY_CONTACTS[1]),
@@ -1842,6 +2118,21 @@ static ROOT_DATA: SyncCell<MandyRootData> = SyncCell::new(MandyRootData {
         response_text: TXT_RESP_INVITE,
         response_raw_text: RAW_RESP_INVITE.as_ptr(),
     },
+    resp1: MandyRespData {
+        uid: MANDY_RESP_PICKUP_UID,
+        response_text: TXT_ESCORT_RESP_PICKUP,
+        response_raw_text: RAW_ESCORT_RESP_PICKUP.as_ptr(),
+    },
+    resp2: MandyRespData {
+        uid: MANDY_RESP_EXTRA_UID,
+        response_text: TXT_ESCORT_RESP_EXTRA,
+        response_raw_text: RAW_ESCORT_RESP_EXTRA.as_ptr(),
+    },
+    resp3: MandyRespData {
+        uid: MANDY_RESP_CLUB_UID,
+        response_text: TXT_ESCORT_RESP_CLUB,
+        response_raw_text: RAW_ESCORT_RESP_CLUB.as_ptr(),
+    },
     story_contacts: init_story_contacts(),
     story_convs: init_story_convs(),
     jason_lucia_contact: MandyContactData {
@@ -1966,7 +2257,7 @@ static CHAT_STATIC: SyncCell<ParStructureStaticData<9>> = SyncCell::new(ParStruc
     ],
 });
 
-static ROOT_STATIC: SyncCell<ParStructureStaticData<26>> = SyncCell::new(ParStructureStaticData {
+static ROOT_STATIC: SyncCell<ParStructureStaticData<29>> = SyncCell::new(ParStructureStaticData {
     par_struct: 0,
     blob_ptr: 0,
     struct_name_hash: HASH_ROOT_MANDY,
@@ -1985,6 +2276,9 @@ static ROOT_STATIC: SyncCell<ParStructureStaticData<26>> = SyncCell::new(ParStru
         (core::mem::offset_of!(MandyRootData, bodies) + 2 * core::mem::size_of::<MandyBodyData>()) as u32,
         (core::mem::offset_of!(MandyRootData, bodies) + 3 * core::mem::size_of::<MandyBodyData>()) as u32,
         core::mem::offset_of!(MandyRootData, resp0) as u32,
+        core::mem::offset_of!(MandyRootData, resp1) as u32,
+        core::mem::offset_of!(MandyRootData, resp2) as u32,
+        core::mem::offset_of!(MandyRootData, resp3) as u32,
         (core::mem::offset_of!(MandyRootData, story_contacts) + 0 * core::mem::size_of::<MandyContactData>()) as u32,
         (core::mem::offset_of!(MandyRootData, story_contacts) + 1 * core::mem::size_of::<MandyContactData>()) as u32,
         (core::mem::offset_of!(MandyRootData, story_contacts) + 2 * core::mem::size_of::<MandyContactData>()) as u32,
@@ -2219,6 +2513,9 @@ fn ensure_registered_ui_thread() -> bool {
         core::ptr::write_unaligned(core::ptr::addr_of_mut!((*rb).m_body2.structure_ptr), body_ps as u64);
         core::ptr::write_unaligned(core::ptr::addr_of_mut!((*rb).m_body3.structure_ptr), body_ps as u64);
         core::ptr::write_unaligned(core::ptr::addr_of_mut!((*rb).m_resp0.structure_ptr), resp_ps as u64);
+        core::ptr::write_unaligned(core::ptr::addr_of_mut!((*rb).m_resp1.structure_ptr), resp_ps as u64);
+        core::ptr::write_unaligned(core::ptr::addr_of_mut!((*rb).m_resp2.structure_ptr), resp_ps as u64);
+        core::ptr::write_unaligned(core::ptr::addr_of_mut!((*rb).m_resp3.structure_ptr), resp_ps as u64);
         for i in 0..STORY_MALE_COUNT {
             core::ptr::write_unaligned(
                 core::ptr::addr_of_mut!((*rb).m_story_contacts[i].structure_ptr),
@@ -2557,12 +2854,17 @@ unsafe fn populate_mandy_chatroom(b: usize, creator: usize, container: usize) {
     let state = ChatState::from_u8(CHAT_STATE.load(Ordering::Acquire));
     let escort_idx = ACTIVE_ESCORT_IDX.load(Ordering::Acquire);
     let partner = active_partner_info(escort_idx);
+    let is_escort = partner.is_some();
+    // The fourth reply: "Clear the club" in Vicki's Fappages chat, "Bring Lucia's Twin" in Lucia's.
+    let fappages_chat = escort_idx >= 0 && (escort_idx as usize) < crate::fappages::AD_COUNT;
+    let fourth = partner.as_ref().and_then(|p| fourth_reply(fappages_chat, crate::fappages::is_lucia_mode(), p.display_name));
+    let near_crib_now = local_player_ped()
+        .and_then(crate::rva::entity_world_pos)
+        .is_some_and(|pos| crate::bootycall::select_spawn_mode_live(pos) == crate::bootycall::SpawnMode::WalkUpAtJasonsCrib);
     let (lbl_open, raw_open, lbl_resp, raw_resp, lbl_jason, raw_jason, lbl_reply, raw_reply, lbl_again, raw_again) =
         if let Some(p) = partner {
-            let near_crib = local_player_ped()
-                .and_then(crate::rva::entity_world_pos)
-                .is_some_and(|pos| crate::bootycall::select_spawn_mode_live(pos) == crate::bootycall::SpawnMode::WalkUpAtJasonsCrib);
-            let reply_cstr = if near_crib { p.chat_reply_crib_cstr } else { p.chat_reply_spot_cstr };
+            let near_crib = near_crib_now;
+            let reply_cstr = if last_reply_is_come(near_crib) { p.chat_reply_crib_cstr } else { p.chat_reply_spot_cstr };
             (
                 TXT_ESCORT_OPENING,
                 p.chat_opening_cstr.as_ptr(),
@@ -2601,6 +2903,45 @@ unsafe fn populate_mandy_chatroom(b: usize, creator: usize, container: usize) {
     idx += 1;
 
     match state {
+        ChatState::ReadyToInvite if is_escort => {
+            // Escort / date chat: two replies. She comes to Jason, or he picks her up.
+            let come = if near_crib_now { RAW_ESCORT_RESP_COME_HOME } else { RAW_ESCORT_RESP_COME };
+            bbc_mods::pause_entries::set_label(TXT_ESCORT_RESP, Some(come));
+            bbc_mods::pause_entries::set_label(TXT_ESCORT_RESP_PICKUP, Some(RAW_ESCORT_RESP_PICKUP));
+            unsafe {
+                let root = &mut *ROOT_DATA.get();
+                root.resp0.response_text = TXT_ESCORT_RESP;
+                root.resp0.response_raw_text = come.as_ptr();
+                insert_native_ui_item_ex(b, creator, container, HASH_FIELD_RESP0, tpl_resp, idx, 1);
+                root.resp1.response_text = TXT_ESCORT_RESP_PICKUP;
+                root.resp1.response_raw_text = RAW_ESCORT_RESP_PICKUP.as_ptr();
+                insert_native_ui_item_ex(b, creator, container, HASH_FIELD_RESP1, tpl_resp, idx + 1, 0);
+                // A woman's chat: third reply, she brings a second girl along (VISF+).
+                if extra_reply_offered(is_escort, crate::fappages::is_lucia_mode()) {
+                    let extra = if near_crib_now { RAW_ESCORT_RESP_EXTRA_HOME } else { RAW_ESCORT_RESP_EXTRA };
+                    bbc_mods::pause_entries::set_label(TXT_ESCORT_RESP_EXTRA, Some(extra));
+                    root.resp2.response_text = TXT_ESCORT_RESP_EXTRA;
+                    root.resp2.response_raw_text = extra.as_ptr();
+                    insert_native_ui_item_ex(b, creator, container, HASH_FIELD_RESP2, tpl_resp, idx + 2, 0);
+                }
+                // The fourth reply: in Vicki's chat the club is emptied for the two of them
+                // (VISF+ 1.0.4); in Lucia's chat she brings her twin sister (VISF+ 2.3.0).
+                let fourth_text = match fourth {
+                    Some(ReplyKind::ClearClub) => Some((TXT_ESCORT_RESP_CLUB, RAW_ESCORT_RESP_CLUB)),
+                    Some(ReplyKind::ComeWithTwin) => {
+                        Some((TXT_ESCORT_RESP_TWIN, if near_crib_now { RAW_ESCORT_RESP_TWIN_HOME } else { RAW_ESCORT_RESP_TWIN }))
+                    }
+                    _ => None,
+                };
+                if let Some((label, text)) = fourth_text {
+                    let at = if extra_reply_offered(is_escort, crate::fappages::is_lucia_mode()) { idx + 3 } else { idx + 2 };
+                    bbc_mods::pause_entries::set_label(label, Some(text));
+                    root.resp3.response_text = label;
+                    root.resp3.response_raw_text = text.as_ptr();
+                    insert_native_ui_item_ex(b, creator, container, HASH_FIELD_RESP3, tpl_resp, at, 0);
+                }
+            }
+        }
         ChatState::ReadyToInvite => {
             unsafe {
                 let root = &mut *ROOT_DATA.get();
@@ -2963,6 +3304,12 @@ enum PhoneEventAction {
     OpenJasonLuciaChat,
     OpenStoryMaleChat(usize),
     SendMandyInvite,
+    /// The second reply bubble ("I'll come pick you up") was sent.
+    SendPickupInvite,
+    /// The third reply bubble ("Come to me with extra girls") was sent.
+    SendExtraInvite,
+    /// The fourth reply bubble ("Clear the club for us", or "Bring Lucia's Twin") was sent.
+    SendClubInvite,
     ExitMandyChatPassThrough,
 }
 
@@ -2985,7 +3332,12 @@ fn classify_cellphone_event(
     // 1. Focus tracking (`uiFocusedScriptEventBehavior` -> `ev[0] == 0x9847_50E7`, `ev[2] == HashParameter`).
     //    Never clear `last_focused` on `ITEM_UNFOCUSED` or screen hotkey events (`ACCEPT`/`EXIT`).
     if event_hash == EV_TYPE_ITEM_FOCUSED {
-        if is_custom_contact_obj_id(hash_param) || hash_param == MANDY_RESP_INVITE_UID {
+        if is_custom_contact_obj_id(hash_param)
+            || hash_param == MANDY_RESP_INVITE_UID
+            || hash_param == MANDY_RESP_PICKUP_UID
+            || hash_param == MANDY_RESP_EXTRA_UID
+            || hash_param == MANDY_RESP_CLUB_UID
+        {
             return (PhoneEventAction::PassThrough, Some(hash_param));
         }
         if hash_param != 0 && !is_accept_or_open_event(hash_param) && !is_exit_event(hash_param) {
@@ -3012,6 +3364,15 @@ fn classify_cellphone_event(
         if mandy_chat_open && target == MANDY_RESP_INVITE_UID {
             return (PhoneEventAction::SendMandyInvite, None);
         }
+        if mandy_chat_open && target == MANDY_RESP_PICKUP_UID {
+            return (PhoneEventAction::SendPickupInvite, None);
+        }
+        if mandy_chat_open && target == MANDY_RESP_EXTRA_UID {
+            return (PhoneEventAction::SendExtraInvite, None);
+        }
+        if mandy_chat_open && target == MANDY_RESP_CLUB_UID {
+            return (PhoneEventAction::SendClubInvite, None);
+        }
         if !mandy_chat_open {
             if target == MANDY_OBJ_ID {
                 return (PhoneEventAction::OpenMandyChat, None);
@@ -3029,13 +3390,27 @@ fn classify_cellphone_event(
     // 4. Screen-level Accept / Open WhatUp / Call hotkey (`text_messenger_main`, `text_messenger_chatroom`,
     //    Contacts action sheet -> `ev[0] == HOTKEY 0x4A86_5EDE`, `ev[2] == ACCEPT / OPEN_WHATUP / CALL`).
     if is_accept_or_open_event(hash_param) || is_accept_or_open_event(event_hash) {
-        let target = if is_custom_contact_obj_id(hash_param) || hash_param == MANDY_RESP_INVITE_UID {
+        let target = if is_custom_contact_obj_id(hash_param)
+            || hash_param == MANDY_RESP_INVITE_UID
+            || hash_param == MANDY_RESP_PICKUP_UID
+            || hash_param == MANDY_RESP_EXTRA_UID
+            || hash_param == MANDY_RESP_CLUB_UID
+        {
             hash_param
         } else {
             last_focused
         };
         if mandy_chat_open && target == MANDY_RESP_INVITE_UID {
             return (PhoneEventAction::SendMandyInvite, None);
+        }
+        if mandy_chat_open && target == MANDY_RESP_PICKUP_UID {
+            return (PhoneEventAction::SendPickupInvite, None);
+        }
+        if mandy_chat_open && target == MANDY_RESP_EXTRA_UID {
+            return (PhoneEventAction::SendExtraInvite, None);
+        }
+        if mandy_chat_open && target == MANDY_RESP_CLUB_UID {
+            return (PhoneEventAction::SendClubInvite, None);
         }
         if !mandy_chat_open {
             if target == MANDY_OBJ_ID {
@@ -3078,6 +3453,15 @@ pub unsafe extern "win64" fn hook_ui_script_event_push(
         call_orig();
         return;
     };
+    EVENT_MGR.store(mgr, Ordering::Relaxed);
+    // The player backs out himself: the automatic close stops (no press on top of his).
+    if !AUTO_CLOSE_INJECTING.load(Ordering::Acquire)
+        && AUTO_CLOSE_AT_MS.load(Ordering::Relaxed) != 0
+        && (is_exit_event(ev.hash_param) || is_exit_event(ev.event_hash))
+    {
+        AUTO_CLOSE_AT_MS.store(0, Ordering::Relaxed);
+        tracing::info!("intimacy/phone: automatic close cancelled (the player went back himself)");
+    }
 
     if PENDING_TRANSITION_HASH.load(Ordering::Acquire) != 0
         && is_suppressed_during_pending_transition(ev.event_hash, ev.hash_param)
@@ -3125,6 +3509,16 @@ pub unsafe extern "win64" fn hook_ui_script_event_push(
         );
     }
 
+    let reply = match action {
+        PhoneEventAction::SendPickupInvite => ReplyKind::PickUp,
+        PhoneEventAction::SendExtraInvite => ReplyKind::ComeWithExtra,
+        // The fourth bubble is "Bring Lucia's Twin" in Lucia's chat, else "Clear the club".
+        PhoneEventAction::SendClubInvite => match fourth_reply_now() {
+            Some(ReplyKind::ComeWithTwin) => ReplyKind::ComeWithTwin,
+            _ => ReplyKind::ClearClub,
+        },
+        _ => ReplyKind::Come,
+    };
     match action {
         PhoneEventAction::PassThrough => call_orig(),
         PhoneEventAction::ExitMandyChatPassThrough => {
@@ -3190,10 +3584,19 @@ pub unsafe extern "win64" fn hook_ui_script_event_push(
             open_story_male_chat(idx, from_contacts);
             IN_EVENT_HOOK.with(|c| c.set(false));
         }
-        PhoneEventAction::SendMandyInvite => {
-            if ChatState::from_u8(CHAT_STATE.load(Ordering::Acquire)) == ChatState::MandyTyping {
+        PhoneEventAction::SendMandyInvite
+        | PhoneEventAction::SendPickupInvite
+        | PhoneEventAction::SendExtraInvite
+        | PhoneEventAction::SendClubInvite => {
+            let state = ChatState::from_u8(CHAT_STATE.load(Ordering::Acquire));
+            if state == ChatState::MandyTyping {
                 return;
             }
+            // Which reply was sent decides how they meet (escort / date chats only).
+            let choice = meet_choice_for(reply, is_escort_chat_active(), state == ChatState::ReadyToInvite);
+            MEET_CHOICE_PENDING.store(choice as u8, Ordering::Release);
+            MEET_CHOICE_LAST.store(choice as u8, Ordering::Release);
+            tracing::info!("intimacy/phone: meet choice = {choice:?}");
             let now = crate::now_ms();
             // Snapshot the active escort index BEFORE the 1.5 s typing timer so backing out of
             // WhatUp! (which clears `ACTIVE_ESCORT_IDX = -1`) still dispatches the texted escort
@@ -3410,7 +3813,7 @@ pub fn tick() {
                 let near_crib = local_player_ped()
                     .and_then(crate::rva::entity_world_pos)
                     .is_some_and(|p| crate::bootycall::select_spawn_mode_live(p) == crate::bootycall::SpawnMode::WalkUpAtJasonsCrib);
-                let reply_cstr = if near_crib { partner.chat_reply_crib_cstr } else { partner.chat_reply_spot_cstr };
+                let reply_cstr = if last_reply_is_come(near_crib) { partner.chat_reply_crib_cstr } else { partner.chat_reply_spot_cstr };
                 bbc_mods::pause_entries::set_label(TXT_ESCORT_REPLY, Some(reply_cstr));
                 unsafe {
                     let root = &mut *ROOT_DATA.get();
@@ -3426,6 +3829,7 @@ pub fn tick() {
                     PENDING_CHAT_REFRESH.store(true, Ordering::Release);
                     notify_datamodel_property(&[HASH_ROOT_MANDY, HASH_FIELD_CHAT, HASH_CONVERSATION_VIEW_DATA_LIST]);
                 }
+                schedule_auto_close(now);
                 tracing::info!(
                     "intimacy/phone: partner '{}' replied (Text_Alert played, companion queued, rate=${})!",
                     partner.display_name,
@@ -3455,12 +3859,16 @@ pub fn tick() {
                     PENDING_CHAT_REFRESH.store(true, Ordering::Release);
                     notify_datamodel_property(&[HASH_ROOT_MANDY, HASH_FIELD_CHAT, HASH_CONVERSATION_VIEW_DATA_LIST]);
                 }
+                schedule_auto_close(now);
                 tracing::info!(
                     "intimacy/phone: Mandy replied (Text_Alert played, BOOTYCALL_INVITE_PENDING=true)!"
                 );
             }
         }
     }
+
+    // 4b. The phone puts itself away after her answer.
+    tick_auto_close(now);
 
     // 5. Flush any deferred chatroom refresh from main thread (`tid != ui_owner_tid`), so
     //    `NotifyPropertyChanged` safely enqueues onto the UI thread's next pump without re-entrancy.
@@ -3474,6 +3882,27 @@ pub fn tick() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_phone_backs_out_of_the_chat_and_is_put_away_after_her_answer() {
+        // Chatroom -> messenger -> home screen -> away: the three back presses of a real session.
+        assert_eq!(auto_close_press(0, true), Some((2, EV_EXIT_CI)));
+        assert_eq!(auto_close_press(1, false), Some((1, EV_EXIT_CI)));
+        assert_eq!(auto_close_press(2, false), Some((0, EV_TEMP_EXIT_CI)));
+        assert_eq!(auto_close_press(3, false), None, "then it is the player's phone again");
+        // The chat was left already: the press for it is skipped.
+        assert_eq!(auto_close_press(0, false), Some((1, EV_EXIT_CI)));
+        // Each of them is a back press as the hook knows it, and the chat's one leaves the chat.
+        for step in 0..3 {
+            let (_, exit) = auto_close_press(step, step == 0).unwrap();
+            assert!(is_exit_event(exit));
+        }
+        let (action, _) = classify_cellphone_event(EV_TYPE_ITEM_SELECTED, EV_EXIT_CI, MANDY_RESP_INVITE_UID, true, true);
+        assert_eq!(action, PhoneEventAction::ExitMandyChatPassThrough);
+        // Her answer can be read first; the presses are not faster than a thumb.
+        assert!(AUTO_CLOSE_DELAY_MS >= 1_500 && AUTO_CLOSE_STEP_MS >= 300);
+        assert_eq!(core::mem::size_of::<UiScriptEvent>(), 24);
+    }
 
     fn joaat_cs(s: &str) -> u32 {
         let mut h = 0u32;
@@ -3594,6 +4023,135 @@ mod tests {
             classify_cellphone_event(EV_TYPE_ITEM_FOCUSED, MANDY_RESP_INVITE_UID, 0, true, true),
             (PhoneEventAction::PassThrough, Some(MANDY_RESP_INVITE_UID))
         );
+        // 7b. The second reply bubble ("I'll come pick you up") is tracked and sent like the first.
+        assert_eq!(
+            classify_cellphone_event(EV_TYPE_ITEM_FOCUSED, MANDY_RESP_PICKUP_UID, MANDY_RESP_INVITE_UID, true, true),
+            (PhoneEventAction::PassThrough, Some(MANDY_RESP_PICKUP_UID))
+        );
+        assert_eq!(
+            classify_cellphone_event(EV_TYPE_HOTKEY, EV_ACCEPT_CI, MANDY_RESP_PICKUP_UID, true, true),
+            (PhoneEventAction::SendPickupInvite, None)
+        );
+        assert_eq!(
+            classify_cellphone_event(EV_TYPE_ITEM_SELECTED, MANDY_RESP_PICKUP_UID, MANDY_RESP_INVITE_UID, true, true),
+            (PhoneEventAction::SendPickupInvite, None)
+        );
+        assert_eq!(
+            classify_cellphone_event(EV_TYPE_ITEM_SELECTED, MANDY_RESP_PICKUP_UID, 0, false, true),
+            (PhoneEventAction::PassThrough, None),
+            "outside the chat the reply uid does nothing"
+        );
+        assert_eq!(HASH_FIELD_RESP1, joaat_cs("_resp1"));
+        assert_ne!(HASH_FIELD_RESP1, HASH_FIELD_RESP0);
+        // 29 members: Mandy's 15 (with the extra replies), upstream's 6 story contacts + 6 chats, and
+        // upstream's Lucia contact + chat for Jason (VISF 0.1.12).
+        assert_eq!(core::mem::size_of::<MandyRootBlob>(), 3 + 2 * 29 + 29 * core::mem::size_of::<ParMemberStructData>());
+        // Which reply chooses what: only the two replies of a fresh escort / date chat choose.
+        assert_eq!(meet_choice_for(ReplyKind::Come, true, true), MeetChoice::ComeToMe);
+        assert_eq!(meet_choice_for(ReplyKind::PickUp, true, true), MeetChoice::PickUp);
+        assert_eq!(meet_choice_for(ReplyKind::Come, true, false), MeetChoice::Auto, "'book again' keeps the automatic way");
+        assert_eq!(meet_choice_for(ReplyKind::Come, false, true), MeetChoice::Auto, "Mandy's own chat is unchanged");
+        assert_eq!(meet_choice_for(ReplyKind::PickUp, false, true), MeetChoice::Auto);
+        // The third reply: she comes to him and brings a second girl.
+        assert_eq!(meet_choice_for(ReplyKind::ComeWithExtra, true, true), MeetChoice::ComeWithExtra);
+        assert_eq!(meet_choice_for(ReplyKind::ComeWithExtra, true, false), MeetChoice::Auto);
+        assert_eq!(meet_choice_for(ReplyKind::ComeWithExtra, false, true), MeetChoice::Auto);
+        assert!(MeetChoice::ComeWithExtra.comes_to_him() && MeetChoice::ComeToMe.comes_to_him());
+        assert!(!MeetChoice::PickUp.comes_to_him() && !MeetChoice::Auto.comes_to_him());
+        assert!(reply_is_come(MeetChoice::ComeWithExtra, false));
+        assert_eq!(MeetChoice::from_u8(MeetChoice::ComeWithExtra as u8), MeetChoice::ComeWithExtra);
+        assert!(extra_reply_offered(true, false));
+        assert!(!extra_reply_offered(true, true), "Lucia's chats are with men");
+        assert!(!extra_reply_offered(false, false), "not in Mandy's own chat");
+        assert_eq!(
+            classify_cellphone_event(EV_TYPE_ITEM_FOCUSED, MANDY_RESP_EXTRA_UID, MANDY_RESP_INVITE_UID, true, true),
+            (PhoneEventAction::PassThrough, Some(MANDY_RESP_EXTRA_UID))
+        );
+        assert_eq!(
+            classify_cellphone_event(EV_TYPE_HOTKEY, EV_ACCEPT_CI, MANDY_RESP_EXTRA_UID, true, true),
+            (PhoneEventAction::SendExtraInvite, None)
+        );
+        assert_eq!(
+            classify_cellphone_event(EV_TYPE_ITEM_SELECTED, MANDY_RESP_EXTRA_UID, MANDY_RESP_INVITE_UID, true, true),
+            (PhoneEventAction::SendExtraInvite, None)
+        );
+        assert_eq!(
+            classify_cellphone_event(EV_TYPE_ITEM_SELECTED, MANDY_RESP_EXTRA_UID, 0, false, true),
+            (PhoneEventAction::PassThrough, None),
+            "outside the chat the reply uid does nothing"
+        );
+        assert_eq!(HASH_FIELD_RESP2, joaat_cs("_resp2"));
+        assert!(HASH_FIELD_RESP2 != HASH_FIELD_RESP0 && HASH_FIELD_RESP2 != HASH_FIELD_RESP1);
+        assert!(TXT_ESCORT_RESP_EXTRA < 0xBEBE_5380, "below the Fappages ad label ranges");
+
+        // The fourth reply: "Clear the club", only in Vicki's Fappages chat.
+        assert_eq!(meet_choice_for(ReplyKind::ClearClub, true, true), MeetChoice::ClearClub);
+        assert_eq!(meet_choice_for(ReplyKind::ClearClub, true, false), MeetChoice::Auto, "'book again' keeps the automatic way");
+        assert!(!MeetChoice::ClearClub.comes_to_him() && !reply_is_come(MeetChoice::ClearClub, true), "he goes to her club");
+        assert_eq!(MeetChoice::from_u8(MeetChoice::ClearClub as u8), MeetChoice::ClearClub);
+        assert!(club_reply_offered(true, false, "Vicki"));
+        assert!(!club_reply_offered(true, false, "Nicole") && !club_reply_offered(true, false, "vicki"));
+        assert!(!club_reply_offered(false, false, "Vicki"), "not in a Pester chat");
+        assert!(!club_reply_offered(true, true, "Vicki"), "not while Lucia plays");
+        assert!(crate::fappages::FAPPAGES_ADS.iter().any(|ad| ad.display_name == CLUB_REPLY_GIRL), "she is on the roster");
+        assert_eq!(
+            classify_cellphone_event(EV_TYPE_ITEM_FOCUSED, MANDY_RESP_CLUB_UID, MANDY_RESP_INVITE_UID, true, true),
+            (PhoneEventAction::PassThrough, Some(MANDY_RESP_CLUB_UID))
+        );
+        assert_eq!(
+            classify_cellphone_event(EV_TYPE_HOTKEY, EV_ACCEPT_CI, MANDY_RESP_CLUB_UID, true, true),
+            (PhoneEventAction::SendClubInvite, None)
+        );
+        assert_eq!(
+            classify_cellphone_event(EV_TYPE_ITEM_SELECTED, MANDY_RESP_CLUB_UID, MANDY_RESP_INVITE_UID, true, true),
+            (PhoneEventAction::SendClubInvite, None)
+        );
+        assert_eq!(HASH_FIELD_RESP3, joaat_cs("_resp3"));
+        assert!(HASH_FIELD_RESP3 != HASH_FIELD_RESP0 && HASH_FIELD_RESP3 != HASH_FIELD_RESP1 && HASH_FIELD_RESP3 != HASH_FIELD_RESP2);
+        let uids = [MANDY_RESP_INVITE_UID, MANDY_RESP_PICKUP_UID, MANDY_RESP_EXTRA_UID, MANDY_RESP_CLUB_UID];
+        assert_eq!(uids.iter().collect::<std::collections::HashSet<_>>().len(), 4);
+        assert!(TXT_ESCORT_RESP_CLUB < 0xBEBE_5380 && TXT_ESCORT_RESP_CLUB != TXT_ESCORT_RESP_EXTRA);
+        assert!(RAW_ESCORT_RESP_CLUB.to_str().unwrap().contains(&format!("${}", crate::club_clear::CLUB_USD)));
+
+        // The same fourth bubble is "Bring Lucia's Twin" in Lucia's Fappages chat (VISF+ 2.3.0).
+        assert_eq!(meet_choice_for(ReplyKind::ComeWithTwin, true, true), MeetChoice::ComeWithTwin);
+        assert_eq!(meet_choice_for(ReplyKind::ComeWithTwin, true, false), MeetChoice::Auto, "'book again' keeps the automatic way");
+        assert_eq!(meet_choice_for(ReplyKind::ComeWithTwin, false, true), MeetChoice::Auto);
+        assert!(MeetChoice::ComeWithTwin.comes_to_him() && reply_is_come(MeetChoice::ComeWithTwin, false), "she comes to him with her twin");
+        assert_eq!(MeetChoice::from_u8(MeetChoice::ComeWithTwin as u8), MeetChoice::ComeWithTwin);
+        for v in 0..=5u8 {
+            assert_eq!(MeetChoice::from_u8(v) as u8, v, "every choice survives the hand-over");
+        }
+        assert!(twin_reply_offered(true, false, "Lucia"));
+        assert!(!twin_reply_offered(true, false, "Vicki") && !twin_reply_offered(true, false, "lucia"));
+        assert!(!twin_reply_offered(false, false, "Lucia"), "not in a Pester chat");
+        assert!(!twin_reply_offered(true, true, "Lucia"), "not while Lucia plays (her own roster is men)");
+        assert_eq!(fourth_reply(true, false, "Vicki"), Some(ReplyKind::ClearClub));
+        assert_eq!(fourth_reply(true, false, "Lucia"), Some(ReplyKind::ComeWithTwin));
+        assert_eq!(fourth_reply(true, false, "Nicole"), None);
+        assert_eq!(fourth_reply(true, true, "Lucia"), None);
+        assert_eq!(
+            crate::fappages::FAPPAGES_ADS[crate::fappages::LUCIA_AD_IDX].display_name,
+            TWIN_REPLY_GIRL,
+            "her ad is the one that offers it"
+        );
+        assert_eq!(crate::fappages::FAPPAGES_ADS[crate::fappages::LUCIA_AD_IDX].rate_usd, 0, "Lucia (and her twin) are free");
+        assert!(TXT_ESCORT_RESP_TWIN < 0xBEBE_5380 && ![TXT_ESCORT_RESP_CLUB, TXT_ESCORT_RESP_EXTRA, TXT_ESCORT_RESP_PICKUP].contains(&TXT_ESCORT_RESP_TWIN));
+        assert!(RAW_ESCORT_RESP_TWIN.to_str().unwrap().starts_with("Bring Lucia's Twin"));
+        assert!(RAW_ESCORT_RESP_TWIN.to_str().unwrap().contains(&format!("${}", crate::bootycall::CALL_HERE_FEE_USD)), "the ride costs what 'Come to me' costs");
+        assert_eq!(RAW_ESCORT_RESP_TWIN_HOME.to_str().unwrap(), "Bring Lucia's Twin");
+        // The reply says what the booking costs.
+        let price = format!("${}", crate::extra_girl::PACKAGE_USD);
+        for text in [RAW_ESCORT_RESP_EXTRA, RAW_ESCORT_RESP_EXTRA_HOME] {
+            let text = text.to_str().unwrap();
+            assert!(text.contains(&price) && text.contains("extra girls"), "{text}");
+        }
+        assert!(RAW_ESCORT_RESP_EXTRA.to_str().unwrap().contains(&format!("+${} ride", crate::bootycall::CALL_HERE_FEE_USD)));
+        // Her answer matches the choice.
+        assert!(reply_is_come(MeetChoice::ComeToMe, false) && !reply_is_come(MeetChoice::PickUp, true));
+        assert!(reply_is_come(MeetChoice::Auto, true) && !reply_is_come(MeetChoice::Auto, false));
+        assert_eq!(MeetChoice::from_u8(MeetChoice::PickUp as u8), MeetChoice::PickUp);
+        assert_eq!(MeetChoice::from_u8(9), MeetChoice::Auto);
         // 8. Inside Mandy chatroom: screen Accept hotkey (`EV_TYPE_HOTKEY`, `hash_param = ACCEPT`) -> sends invite
         assert_eq!(
             classify_cellphone_event(EV_TYPE_HOTKEY, EV_ACCEPT_CI, MANDY_RESP_INVITE_UID, true, true),
